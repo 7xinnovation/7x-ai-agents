@@ -266,6 +266,21 @@ export const STR = {
  * (YYYY-MM-DD) but must always be SHOWN as DD-MM-YYYY (FB-1439), including any
  * ISO timestamp the backend returned, so the panel never contradicts the chat.
  */
+/**
+ * The Latin text in a message that a translation into Arabic would actually
+ * change. Fence lines, the card keys the app parses, links, emails, references
+ * and the names kept in English (AED, UAE PASS, MyBox…) are left as they are by
+ * /api/translate, so a reply whose only Latin is one of these is not sent.
+ */
+function latinToTranslate(text: string): string {
+  return text
+    .replace(/^```\w*\s*$/gm, "")
+    .replace(/^\s*-?\s*(title|price|desc|badge|confirm|key|total)\s*:/gim, "")
+    .replace(/https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.]+/g, "")
+    .replace(/\b(?=[A-Za-z]*\d)[A-Za-z0-9-]+\b/g, "")
+    .replace(/\b(AED|UAE\s*PASS|UAE\s*PAY|MyBox|MyHome|Mira|Emirates Post|EPGL|SME|CEP|PO|P\.O\.|OK)\b/gi, "");
+}
+
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?/;
 export function displayValue(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -3029,20 +3044,22 @@ export function Experience({
   // stays, so it can never blank a message or break the card/button flow.
   useEffect(() => {
     if (messages.length === 0) return;
+    // Not while a reply streams: `messages` changes on every chunk, and each
+    // change re-ran this effect (1 Dec 2026, see below).
+    if (streaming) return;
     const wantArabic = locale === "ar";
     const batch: { key: string; text: string }[] = [];
     messages.forEach((m, i) => {
       const text = m.content?.trim();
       if (!text) return;
-      if (streaming && i === messages.length - 1) return; // still arriving in the current language
       const key = `${i}:${locale}`;
-      if (xlate[key] || xlateInflight.current.has(key)) return;
+      if (key in xlate || xlateInflight.current.has(key)) return;
       // Translate anything carrying words in the OTHER language, so a mixed
       // message (Arabic prose with English card labels, or vice versa) is fully
       // converted, not just wholly-other-language ones. To Arabic: any English
-      // word. To English: any Arabic. The endpoint returns already-target text
-      // unchanged, and results are cached per message+locale.
-      const mismatched = wantArabic ? /[A-Za-z]{2,}/.test(text) : /[؀-ۿ]/.test(text);
+      // word that is not one the endpoint keeps as it is anyway (card keys,
+      // AED, UAE PASS, product names, links). To English: any Arabic.
+      const mismatched = wantArabic ? /[A-Za-z]{2,}/.test(latinToTranslate(text)) : /[؀-ۿ]/.test(text);
       if (mismatched) batch.push({ key, text: m.content });
     });
     if (!batch.length) return;
@@ -3054,17 +3071,27 @@ export function Experience({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ texts: batch.map((b) => b.text), to: locale }),
         });
-        if (res.ok) {
-          const { texts } = (await res.json()) as { texts?: string[] };
-          if (Array.isArray(texts)) {
-            setXlate((prev) => {
-              const next = { ...prev };
-              batch.forEach((b, k) => { const v = texts[k]; if (v && v !== b.text) next[b.key] = v; });
-              return next;
-            });
-          }
-        }
-      } catch { /* best-effort: originals remain */ } finally {
+        // EVERY message sent is recorded, translated or not (1 Dec 2026). Only
+        // changed text used to be kept, so an Arabic reply that came back
+        // unchanged (Arabic with card keys or "UAE PASS" in it) was never
+        // marked done and was sent again on every later render: every new
+        // message and every streamed chunk re-translated the transcript. The
+        // original is stored as its own "translation"; a failure is too, so
+        // nothing is retried in a loop.
+        let texts: string[] | undefined;
+        if (res.ok) ({ texts } = (await res.json()) as { texts?: string[] });
+        setXlate((prev) => {
+          const next = { ...prev };
+          batch.forEach((b, k) => { const v = Array.isArray(texts) ? texts[k] : undefined; next[b.key] = v || b.text; });
+          return next;
+        });
+      } catch {
+        setXlate((prev) => {
+          const next = { ...prev };
+          batch.forEach((b) => { next[b.key] = b.text; });
+          return next;
+        });
+      } finally {
         batch.forEach((b) => xlateInflight.current.delete(b.key));
       }
     })();
