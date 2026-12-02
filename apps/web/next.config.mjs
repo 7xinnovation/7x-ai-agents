@@ -18,6 +18,13 @@ const nextConfig = {
   // The embed app is loaded inside a cross-origin iframe on customer sites.
   // Per-agent frame-ancestors are set in middleware from each agent's
   // allowedOrigins; the loader is served cross-origin.
+  // The short door to Mira: agent.7x.ae/mira opens the Emirates Post PO Box
+  // service. A temporary redirect, so the door can point elsewhere (the
+  // master agent, one day) without browsers having cached a permanent one.
+  // The query string travels with it (?locale=ar still works).
+  async redirects() {
+    return [{ source: "/mira", destination: "/embed/nxn-dialog", permanent: false }];
+  },
   async headers() {
     return [
       {

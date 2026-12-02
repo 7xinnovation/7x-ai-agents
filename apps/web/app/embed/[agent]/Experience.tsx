@@ -36,7 +36,7 @@ import {
 } from "@phosphor-icons/react";
 import QRCode from "qrcode";
 import { tr, evalCondition, type CaseState, type Locale } from "@dialog/config";
-import { MIRA, miraRootVars } from "@/lib/miraBrand";
+import { MIRA, miraRootVars, entityMark } from "@/lib/miraBrand";
 import { docSignature } from "@/lib/caseDocs";
 import { Markdown, TypewriterMarkdown, Rail, RailContext, SlideToPay, type UploadCtx, type BatchFile } from "./Markdown";
 import { useVoiceChat } from "./useVoiceChat";
@@ -179,6 +179,7 @@ export const STR = {
     done: "Done",
     caseTab: "Your application",
     menu: "Menu",
+    today: "Today",
     language: "العربية",
     openCase: "Open your application",
     backToChat: "Back to chat",
@@ -256,6 +257,7 @@ export const STR = {
     done: "تم",
     caseTab: "طلبك",
     menu: "القائمة",
+    today: "اليوم",
     language: "English",
     openCase: "افتح طلبك",
     backToChat: "العودة للمحادثة",
@@ -3268,6 +3270,8 @@ export function Experience({
   const hasCase =
     caseState && (dataEntries.length > 0 || caseState.documents.length > 0 || docSlots.length > 0);
   const iconWeight = "regular" as const;
+  // The entity's mark under the title, as the template lists it (7X for Emirates Post Group).
+  const entity = entityMark(agent.tenantSlug, { logo: agent.theme.logoUrl, name: agent.theme.brandName || agent.name });
 
   const readyBlock = (
     <div className="dlg-starters dlg-ready">
@@ -3357,9 +3361,9 @@ export function Experience({
             // eslint-disable-next-line @next/next/no-img-element
             <img className="dlg-header-logo" src="/mira-lockup.svg" alt="Mira ميره" width={548} height={365} decoding="async" />
           )}
-          {agent.theme.logoUrl ? (
+          {entity ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="dlg-header-entity" src={agent.theme.logoUrl} alt={agent.theme.brandName || agent.name} decoding="async" />
+            <img className="dlg-header-entity" src={entity.src} alt={entity.alt} decoding="async" />
           ) : null}
         </div>
         <div className="dlg-actions">
@@ -3535,6 +3539,8 @@ export function Experience({
           ) : null}
           <RailContext.Provider value={{ title: journeyTitle, step: journeySteps?.currentIndex, steps: journeySteps?.steps.length }}>
           <div className="dlg-messages" ref={scrollRef}>
+            {/* The day, above the thread, as the template sets it. */}
+            <div className="dlg-day">{t.today}</div>
             <div className="dlg-msg assistant">
               {/* Greeting gets onSelect so a ```buttons service list in it is
                   tappable (feedback FB-1434: structured options, not prose). */}

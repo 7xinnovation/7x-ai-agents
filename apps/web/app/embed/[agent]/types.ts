@@ -38,6 +38,8 @@ export interface PublicJourney {
 }
 export interface PublicAgent {
   slug: string;
+  /** The entity the service belongs to (nxn, epgl, ep…); picks the entity's mark under the title. */
+  tenantSlug?: string;
   name: string;
   locales: Locale[];
   greeting: LocalizedString;

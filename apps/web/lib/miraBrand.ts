@@ -36,6 +36,26 @@ export const MIRA = {
   logo: "#596d84",
 } as const;
 
+/**
+ * THE ENTITY'S MARK UNDER THE TITLE.
+ *
+ * The template keeps a list of entities with the logo each one shows under
+ * the service title; "Emirates Post Group (7X)" shows the 7X mark, cut from
+ * the template itself (public/entity-epg.svg). Every service here belongs to
+ * that entity. An entity the template does not list falls back to the
+ * tenant's own logo from its theme.
+ */
+const MIRA_ENTITIES: Record<string, { logo: string; name: string }> = {
+  nxn: { logo: "/entity-epg.svg", name: "Emirates Post Group (7X)" },
+  epgl: { logo: "/entity-epg.svg", name: "Emirates Post Group (7X)" },
+  ep: { logo: "/entity-epg.svg", name: "Emirates Post Group (7X)" },
+};
+export function entityMark(tenantSlug: string | undefined, fallback: { logo?: string; name: string }): { src: string; alt: string } | null {
+  const e = tenantSlug ? MIRA_ENTITIES[tenantSlug] : undefined;
+  if (e) return { src: e.logo, alt: e.name };
+  return fallback.logo ? { src: fallback.logo, alt: fallback.name } : null;
+}
+
 export const MIRA_FONT = "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
 export const MIRA_FONT_AR = "'IBM Plex Sans Arabic', 'IBM Plex Sans', 'SF Arabic', 'Geeza Pro', 'Noto Naskh Arabic', system-ui, sans-serif";
 

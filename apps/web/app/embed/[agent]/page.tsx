@@ -71,6 +71,7 @@ async function appSignIn(id: string, d: AgentDefinition): Promise<boolean> {
 function publicAgent(d: AgentDefinition): PublicAgent {
   return {
     slug: d.slug,
+    tenantSlug: d.tenantSlug,
     name: d.name,
     locales: d.locales,
     greeting: d.greeting,

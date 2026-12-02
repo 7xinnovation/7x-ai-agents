@@ -586,7 +586,7 @@ export function SlideToPay({
           )}
         </button>
       </div>
-      <div className="dlg-slide-hint">{done ? (ar ? "تم الدفع ✓" : "Paid ✓") : state === "busy" ? (ar ? "جارٍ الدفع…" : "Taking your payment…") : ar ? "اسحب للدفع" : "Slide to pay"}</div>
+      <div className="dlg-slide-hint">{done ? (ar ? "تم الدفع ✓" : "Paid ✓") : state === "busy" ? (ar ? "قيد المعالجة…" : "Processing…") : ar ? "اسحب للدفع" : "Slide to pay"}</div>
     </div>
   );
 }
@@ -755,7 +755,12 @@ function ChatPay({
   // MIRA 2.0: the reference's payment card — what is being paid, the amount
   // large, and a slide to pay. The slide opens the gateway's page exactly as
   // the button did; the page it opens is the one the gateway issued.
-  const method = /noqodi|uae ?pay/i.test(url) || /noqodi|uae ?pay/i.test(label ?? "") ? "UAE Pay" : p.secure;
+  // UAE Pay shows its own mark on the slide, as the template does; a card
+  // payment says what it is in words.
+  const method = /noqodi|uae ?pay/i.test(url) || /noqodi|uae ?pay/i.test(label ?? "")
+    ? // eslint-disable-next-line @next/next/no-img-element
+      <img className="dlg-slide-logo" src="/uaepay-logo.svg" alt="UAE Pay" />
+    : p.secure;
   return (
     <>
       <div className="dlg-paycard ready">
