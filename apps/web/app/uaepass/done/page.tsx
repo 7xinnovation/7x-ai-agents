@@ -58,7 +58,7 @@ export default function UaePassDone() {
     return () => window.clearTimeout(t);
   }, []);
   return (
-    <main style={{ font: "15px/1.5 system-ui, sans-serif", padding: 24, textAlign: "center", color: "#374151" }}>
+    <main style={{ font: "15px/1.5 system-ui, sans-serif", padding: 24, textAlign: "center", color: "#505b71", background: "#f9f8f5", minHeight: "100vh", margin: 0 }}>
       Signed out of UAE PASS. You can close this window.
     </main>
   );

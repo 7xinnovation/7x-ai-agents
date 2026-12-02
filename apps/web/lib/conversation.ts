@@ -858,7 +858,7 @@ export async function adminConversationDetail(id: string) {
     userRef: conv.userRef,
     createdAt: conv.createdAt,
     agent: agent
-      ? { name: agent.name, slug: agent.slug, primary: (agent.definition as { theme?: { colors?: { primary?: string } } })?.theme?.colors?.primary ?? "#0020F5" }
+      ? { name: agent.name, slug: agent.slug, primary: (agent.definition as { theme?: { colors?: { primary?: string } } })?.theme?.colors?.primary ?? "#344456" }
       : null,
     case: caseRow?.state ?? null,
     messages: msgs.filter((m) => m.role === "user" || m.role === "assistant"),

@@ -61,9 +61,9 @@ export default function EmbedError({ error, reset }: { error: Error & { digest?:
         placeItems: "center",
         minHeight: "100dvh",
         padding: "24px",
-        fontFamily: "-apple-system, system-ui, sans-serif",
-        color: "#5b6478",
-        background: "#fbfbfd",
+        fontFamily: "'IBM Plex Sans', -apple-system, system-ui, sans-serif",
+        color: "#505b71",
+        background: "#f9f8f5",
       }}
     >
       <div style={{ maxWidth: 340, textAlign: "center" }}>
@@ -75,14 +75,14 @@ export default function EmbedError({ error, reset }: { error: Error & { digest?:
             borderRadius: 12,
             display: "grid",
             placeItems: "center",
-            background: "#eef0f6",
+            background: "#dde6ed",
             fontSize: 22,
           }}
           aria-hidden="true"
         >
           ↻
         </div>
-        <p style={{ margin: "0 0 4px", fontWeight: 600, color: "#2b3242", fontSize: 15 }}>{t.title}</p>
+        <p style={{ margin: "0 0 4px", fontWeight: 600, color: "#071e2c", fontSize: 15 }}>{t.title}</p>
         <p style={{ margin: "0 0 16px", fontSize: 13.5, lineHeight: 1.5 }}>{t.body}</p>
         <button
           type="button"
@@ -100,7 +100,7 @@ export default function EmbedError({ error, reset }: { error: Error & { digest?:
             fontSize: 14,
             fontWeight: 600,
             color: "#fff",
-            background: "#3d33d1",
+            background: "#344456",
             cursor: "pointer",
           }}
         >

@@ -316,7 +316,7 @@ export function textToHtml(text: string, heading?: string, brand?: EmailBrand): 
    */
   const MD_LINK = /\[([^\]\n]{1,80})\]\((https?:\/\/[^)\s]+)\)/g;
   const anchor = (href: string, label: string) =>
-    `<a href="${href}" style="color:#1330F0;word-break:break-all">${label}</a>`;
+    `<a href="${href}" style="color:#344456;word-break:break-all">${label}</a>`;
   const link = (escaped: string) => {
     // Escaping has already run, so `<` cannot appear and `&` is `&amp;` — the
     // patterns below match only what escaping leaves behind and can therefore
@@ -397,7 +397,7 @@ export function textToHtml(text: string, heading?: string, brand?: EmailBrand): 
   //
   // Width and height are attributes as well as CSS: Outlook sizes an image from
   // the attributes and ignores the rest.
-  const primary = brand?.primary && /^#[0-9a-f]{3,8}$/i.test(brand.primary) ? brand.primary : "#0052a3";
+  const primary = brand?.primary && /^#[0-9a-f]{3,8}$/i.test(brand.primary) ? brand.primary : "#344456";
   const logo = brand ? emailLogoUrl(brand.logoUrl, brand.baseUrl) : "";
   const header = brand
     ? `<div style="padding:0 0 14px;border-bottom:2px solid ${esc(primary)};margin:0 0 18px">${
@@ -407,12 +407,12 @@ export function textToHtml(text: string, heading?: string, brand?: EmailBrand): 
       }</div>`
     : "";
   return [
-    `<div style="margin:0;padding:24px;background:#f6f7f9"${rtl ? ' dir="rtl"' : ""}>`,
-    `<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e8ee;border-radius:14px;padding:28px;`,
+    `<div style="margin:0;padding:24px;background:#f4f3f0"${rtl ? ' dir="rtl"' : ""}>`,
+    `<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e6e4df;border-radius:20px;padding:28px;`,
     `font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">`,
     header,
     heading
-      ? `<h1 style="margin:0 0 4px;font-size:17px;font-weight:700;color:#111827">${esc(heading)}</h1>`
+      ? `<h1 style="margin:0 0 4px;font-size:17px;font-weight:700;color:#071e2c">${esc(heading)}</h1>`
       : "",
     parts.join(""),
     `</div></div>`,

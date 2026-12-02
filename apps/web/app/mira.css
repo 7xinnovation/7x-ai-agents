@@ -1,0 +1,1771 @@
+/* =========================================================================
+   MIRA 2.0 — the look and feel the PMO ordered, 2 December 2026.
+   =========================================================================
+   The reference is the PMO's "MIRA · Flow Template" (the service example in
+   the branding package) and the walkthrough video. What it says, in short:
+
+     ground      pearl, with a cool mist in the top corner and a warm sand
+                 bloom low on the page
+     Mira        a mist bubble (#dde6ed), the time inside it, bottom corner
+     the person  a white bubble that floats on a soft slate shadow
+     a status    one sand dot and a bold line, centred: "Found in Mira services"
+     a choice    white rows with a hairline edge; the chosen one turns slate
+     a button    a slate pill; its alternative a white pill with a hairline
+     done        sage
+     the voice   the pearl — a sphere with the falcon inside it
+     type        IBM Plex Sans; IBM Plex Sans Arabic in Arabic
+
+   This file is loaded after globals.css and restyles the widget on top of it,
+   so the layout, breakpoints and motion written there stay as they are. The
+   variables it reads are set in lib/miraBrand.ts.
+   ========================================================================= */
+
+.dlg-root {
+  --mira-slate: var(--c-primary, #344456);
+  --mira-slate-2: #2b3949;
+  --mira-mist: var(--c-mist, #dde6ed);
+  --mira-sand: #d4b483;
+  --mira-sage: var(--c-success, #728a7b);
+  --mira-ink: var(--c-text, #071e2c);
+  --mira-hair: var(--c-border, rgba(3, 22, 33, 0.08));
+  --mira-fill: var(--c-surface-muted, #f4f3f0);
+  --mira-card-shadow: 0 1px 3px rgba(52, 68, 86, 0.08), 0 10px 28px rgba(52, 68, 86, 0.14);
+  --mira-row-shadow: 0 6px 16px rgba(2, 0, 29, 0.06);
+  --mira-chip-shadow: 0 1px 3px rgba(52, 68, 86, 0.08);
+  --mira-brand-gradient: linear-gradient(135deg, #4a5d6e 0%, #a2b4a8 62%, #d8c7a5 100%);
+  --r-card: 20px;
+  --r-control: 16px;
+  --shadow-sm: var(--mira-chip-shadow);
+  --shadow-md: var(--mira-card-shadow);
+  --shadow-lg: 0 2px 8px rgba(2, 0, 29, 0.06), 0 22px 48px -14px rgba(20, 40, 60, 0.34);
+  font-family: var(--c-font-body, var(--font));
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  background:
+    radial-gradient(60% 42% at 88% 100%, rgba(229, 200, 161, 0.42), transparent 72%),
+    linear-gradient(208deg, #c9d5de 0%, #f9f8f5 46%, #f9f8f5 100%);
+}
+.dlg-root[dir="rtl"] {
+  font-family: var(--font-ar);
+  background:
+    radial-gradient(60% 42% at 12% 100%, rgba(229, 200, 161, 0.42), transparent 72%),
+    linear-gradient(152deg, #c9d5de 0%, #f9f8f5 46%, #f9f8f5 100%);
+}
+.dlg-brand-name,
+.dlg-root[dir="rtl"] .dlg-brand-name {
+  font-family: inherit;
+}
+
+/* ---- Header: the lockup in the middle, the controls as white discs ---- */
+.dlg-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--mira-hair);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.dlg-header::before {
+  display: none;
+}
+.dlg-brand {
+  grid-column: 2;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+.dlg-header-logo {
+  height: 44px;
+  width: auto;
+  max-width: none;
+  object-fit: contain;
+}
+/* The entity whose service this is, under the lockup, the way the template
+   sets the entity's mark under the service title. Small on purpose. */
+.dlg-header-entity {
+  display: block;
+  height: 16px;
+  width: auto;
+  max-width: 120px;
+  object-fit: contain;
+  opacity: 0.92;
+}
+.dlg-actions {
+  grid-column: 3;
+  justify-self: end;
+  gap: 6px;
+}
+.dlg-chip,
+.dlg-chip.icon-only,
+.dlg-chip.lang,
+.dlg-chip.is-auth,
+.dlg-chip.dlg-mobile-toggle {
+  height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 100px;
+  background: #fff;
+  color: var(--mira-ink);
+  box-shadow: var(--mira-chip-shadow);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dlg-chip.icon-only {
+  width: 40px;
+  padding: 0;
+}
+.dlg-chip svg {
+  width: 20px;
+  height: 20px;
+}
+.dlg-chip:not(.icon-only):hover,
+.dlg-chip.icon-only:hover,
+.dlg-chip.lang:hover {
+  background: var(--mira-mist);
+  border-color: transparent;
+  color: var(--mira-ink);
+}
+.dlg-chip.icon-only.is-on,
+.dlg-chip.is-auth.is-on {
+  background: var(--mira-slate);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: none;
+}
+.dlg-chip.icon-only.is-on:hover,
+.dlg-chip.is-auth.is-on:hover {
+  background: var(--mira-slate-2);
+  color: #fff;
+}
+.dlg-chip.is-auth {
+  padding: 0 14px 0 11px;
+}
+.dlg-chip.is-auth.is-on {
+  padding: 0 10px;
+}
+.dlg-chip-tag {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.dlg-chip:focus-visible {
+  box-shadow: var(--mira-chip-shadow), 0 0 0 3px rgba(52, 68, 86, 0.22);
+}
+.dlg-mobile-toggle .count {
+  background: var(--mira-sand);
+  color: var(--mira-ink);
+}
+.dlg-profile-menu {
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--shadow-lg);
+  padding: 8px;
+}
+.dlg-profile-who {
+  border-bottom-color: var(--mira-hair);
+}
+.dlg-profile-item {
+  border-radius: 12px;
+}
+.dlg-profile-item:hover,
+.dlg-profile-item:focus-visible {
+  background: var(--mira-mist);
+}
+.dlg-root :where(button, a, [role="button"], input, textarea, select, summary):focus-visible {
+  outline-color: rgba(52, 68, 86, 0.55);
+}
+
+/* ---- The journey's steps, above the conversation ---- */
+.dlg-progress-top {
+  background: transparent;
+  border-bottom: 1px solid var(--mira-hair);
+  padding: 11px 18px 12px;
+}
+.dlg-step {
+  border: 1.5px solid rgba(3, 22, 33, 0.14);
+  color: var(--c-text-muted);
+  background: rgba(255, 255, 255, 0.6);
+}
+.dlg-step.is-done {
+  border-color: transparent;
+  background: var(--mira-mist);
+  color: var(--mira-ink);
+}
+.dlg-step.is-now {
+  border-color: var(--mira-slate);
+  background: var(--mira-slate);
+  color: #fff;
+}
+.dlg-progress-count strong {
+  color: var(--mira-ink);
+}
+.dlg-progress-track {
+  background: rgba(3, 22, 33, 0.08);
+  box-shadow: none;
+}
+.dlg-progress-fill {
+  background: var(--mira-slate);
+  box-shadow: none;
+}
+.dlg-progress-fill.done {
+  background: var(--mira-sage);
+}
+
+/* ---- The conversation ---- */
+.dlg-chat {
+  background: none;
+}
+.dlg-messages {
+  gap: 10px;
+  padding: 18px 16px 32px;
+}
+.dlg-msg {
+  gap: 0;
+  max-width: 84%;
+}
+.dlg-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px 16px 9px;
+  border-radius: 18px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.dlg-msg.assistant .dlg-bubble {
+  background: var(--mira-mist);
+  border: 0;
+  box-shadow: none;
+  color: var(--mira-ink);
+}
+.dlg-msg.user .dlg-bubble {
+  background: #fff;
+  color: var(--mira-ink);
+  box-shadow: 0 1px 3px rgba(52, 68, 86, 0.08), 0 8px 24px rgba(52, 68, 86, 0.13);
+}
+/* The time, inside the bubble, at its trailing corner — as the reference. */
+.dlg-msg-time,
+.dlg-msg.user .dlg-msg-time,
+.dlg-msg.assistant .dlg-msg-time {
+  order: 99;
+  align-self: flex-end;
+  margin: 6px 0 0;
+  font-size: 11px;
+  opacity: 1;
+  color: var(--c-text-muted);
+  letter-spacing: 0;
+  text-align: end;
+}
+.dlg-bubble :where(p, ul) + :where(p, ul) {
+  margin-top: 8px;
+}
+.dlg-md-list li::marker {
+  color: var(--mira-slate);
+}
+.dlg-md-link {
+  color: var(--mira-slate);
+}
+.dlg-md-h3 {
+  color: var(--c-text-muted);
+}
+.dlg-md-quote {
+  border-inline-start-color: var(--mira-slate);
+  background: rgba(255, 255, 255, 0.45);
+}
+.dlg-md-hr {
+  background: var(--mira-hair);
+}
+
+/* The three dots while Mira is writing. */
+.dlg-typing span {
+  background: #6b747d;
+}
+/* "Checking with Emirates Post…" — the status line of the reference: one sand
+   dot, a bold line, centred under the message it belongs to. */
+.dlg-tool-status {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mira-ink);
+  gap: 8px;
+}
+/* On its own — nothing said yet, only "Fetching packages…" — the line stands
+   centred in the conversation with no bubble around it, as the reference's
+   "Found in Mira services" does. Under a reply it stays a trailing line. */
+.dlg-msg.assistant:has(> .dlg-bubble > .dlg-tool-status:not(.trailing)) {
+  align-self: center;
+  max-width: 100%;
+}
+.dlg-msg.assistant .dlg-bubble:has(> .dlg-tool-status:not(.trailing)) {
+  background: transparent;
+  padding: 2px 0;
+  align-items: center;
+}
+.dlg-msg.assistant .dlg-bubble:has(> .dlg-tool-status:not(.trailing)) .dlg-msg-time {
+  display: none;
+}
+.dlg-tool-status.trailing {
+  border-top: 0;
+  padding-top: 2px;
+  margin-top: 6px;
+  color: var(--c-text-muted);
+  font-weight: 500;
+}
+.dlg-tool-spinner {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  background: var(--mira-sand);
+  animation: mira-status 1.4s ease-in-out infinite;
+}
+@keyframes mira-status {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+.dlg-sources-label {
+  color: var(--c-text-muted);
+}
+.dlg-source {
+  background: #fff;
+  border: 0;
+  box-shadow: var(--mira-chip-shadow);
+}
+.dlg-source:hover {
+  color: var(--mira-ink);
+  background: var(--mira-mist);
+}
+
+/* ---- Choices: white rows, a chevron, the chosen one in slate ---- */
+.dlg-cards {
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.dlg-card-opt {
+  padding: 12px 40px 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--mira-hair);
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+  gap: 4px;
+  color: var(--mira-ink);
+}
+[dir="rtl"] .dlg-card-opt {
+  padding: 12px 14px 12px 40px;
+}
+.dlg-card-opt.is-tappable::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  background: currentColor;
+  opacity: 0.85;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5l4.5 4.5L5 11.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5l4.5 4.5L5 11.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+[dir="rtl"] .dlg-card-opt.is-tappable::after {
+  transform: scaleX(-1);
+}
+.dlg-card-opt:hover,
+.dlg-card-opt.is-tappable:hover {
+  background: var(--mira-mist);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.dlg-card-opt.is-selected,
+.dlg-card-opt.is-selected:hover {
+  background: var(--mira-slate);
+  border-color: var(--mira-slate);
+  box-shadow: none;
+  color: #fff;
+}
+.dlg-card-opt.is-selected .dlg-card-opt-title,
+.dlg-card-opt.is-selected .dlg-card-opt-desc,
+.dlg-card-opt.is-selected .dlg-card-opt-attr .k,
+.dlg-card-opt.is-selected .dlg-card-opt-attr .v,
+.dlg-card-opt.is-selected .dlg-card-opt-price,
+.dlg-card-opt.is-selected .dlg-card-opt-pricenote {
+  color: #fff;
+}
+.dlg-card-opt.is-tappable:active {
+  transform: scale(0.985);
+  box-shadow: none;
+}
+.dlg-card-opt.is-tappable:focus-visible {
+  border-color: var(--mira-slate);
+  box-shadow: 0 0 0 3px rgba(52, 68, 86, 0.2);
+}
+.dlg-card-opt-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.dlg-card-opt-desc {
+  font-size: 13px;
+  color: var(--c-text-muted);
+}
+.dlg-card-opt-badge {
+  font-size: 10px;
+  color: var(--mira-ink);
+  background: var(--mira-fill);
+  box-shadow: none;
+}
+.dlg-card-opt-badge.is-selected,
+.dlg-card-opt.is-selected .dlg-card-opt-badge {
+  color: var(--mira-slate);
+  background: #fff;
+}
+.dlg-card-opt-attr .v {
+  color: var(--mira-ink);
+}
+.dlg-card-opt-price {
+  border-top-color: var(--mira-hair);
+  font-size: 16px;
+}
+
+/* Chips of choices under a question, and a yes/no pair. */
+.dlg-chat-btn {
+  padding: 9px 16px;
+  border: 1px solid rgba(3, 22, 33, 0.12);
+  border-radius: 100px;
+  background: #fff;
+  color: var(--mira-ink);
+  box-shadow: none;
+  font-weight: 500;
+}
+.dlg-chat-btn:hover {
+  transform: none;
+  border-color: transparent;
+  background: var(--mira-mist);
+  box-shadow: none;
+}
+.dlg-chat-btn.primary {
+  background: var(--mira-slate);
+  border-color: var(--mira-slate);
+  color: #fff;
+  box-shadow: none;
+}
+.dlg-chat-btn.primary:hover {
+  background: var(--mira-slate-2);
+  border-color: var(--mira-slate-2);
+}
+.dlg-chat-btn:focus-visible {
+  box-shadow: 0 0 0 3px rgba(52, 68, 86, 0.22);
+}
+.dlg-chat-buttons.is-pair .dlg-chat-btn {
+  border-radius: 100px;
+}
+
+/* The ready prompts and the starters: rows, like the choices. */
+.dlg-starters-label {
+  color: var(--c-text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+}
+.dlg-starters,
+.dlg-root[dir="rtl"] .dlg-starters {
+  margin: 2px 0 0;
+  max-width: 84%;
+}
+.dlg-starter {
+  padding: 12px 14px;
+  border: 1px solid var(--mira-hair);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+  font-weight: 500;
+}
+.dlg-starter.is-ready strong {
+  font-weight: 600;
+}
+.dlg-starter svg {
+  color: var(--mira-ink);
+}
+.dlg-starter:hover {
+  transform: none;
+  border-color: transparent;
+  background: var(--mira-mist);
+  box-shadow: none;
+}
+.dlg-starter:hover svg {
+  color: var(--mira-ink);
+}
+.dlg-starter:focus-visible {
+  border-color: var(--mira-slate);
+  box-shadow: 0 0 0 3px rgba(52, 68, 86, 0.2);
+}
+
+/* A long list as a picker. */
+.dlg-cardselect-trigger {
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+}
+
+/* ---- What you are paying: the review card and the payment card ---- */
+.dlg-summary {
+  border: 0;
+  border-radius: 16px;
+  background: var(--mira-fill);
+  box-shadow: none;
+}
+.dlg-summary-title {
+  border-bottom: 0;
+  background: transparent;
+  padding: 12px 16px 2px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.dlg-summary-rows {
+  padding: 4px 16px;
+}
+.dlg-summary-row + .dlg-summary-row {
+  border-top: 0;
+}
+.dlg-summary-row {
+  padding: 6px 0;
+}
+.dlg-summary-k {
+  font-size: 14px;
+}
+.dlg-summary-v {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.dlg-summary-total {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--mira-hair);
+  background: transparent;
+}
+.dlg-summary-total .dlg-summary-v {
+  color: var(--mira-ink);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.dlg-paycard,
+.dlg-paycard.paid {
+  border: 1px solid var(--mira-hair);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+  padding: 14px 15px;
+}
+.dlg-paycard-icon {
+  background: var(--mira-slate);
+  box-shadow: none;
+  border-radius: 100px;
+}
+.dlg-paycard.paid .dlg-paycard-icon {
+  background: var(--mira-sage);
+}
+.dlg-paycard-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+/* What is being paid on one line, the amount large under it — the reference's
+   "Here's what you're paying" card. */
+.dlg-paycard-head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.dlg-paycard-title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.dlg-paycard-amount {
+  flex: 0 0 100%;
+  margin-inline-start: 0;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--mira-ink);
+  font-variant-numeric: tabular-nums;
+}
+.dlg-paybtn,
+.dlg-toggles-confirm,
+.dlg-select-confirm,
+.dlg-qr-close,
+.dlg-upload {
+  border-radius: 100px;
+  background: var(--mira-slate);
+  color: #fff;
+  box-shadow: none;
+  font-weight: 600;
+}
+.dlg-paybtn {
+  height: 46px;
+  font-size: 14.5px;
+}
+.dlg-paybtn:hover:not(:disabled),
+.dlg-toggles-confirm:hover,
+.dlg-upload:hover {
+  transform: none;
+  background: var(--mira-slate-2);
+  box-shadow: none;
+}
+.dlg-paybtn.ghost,
+.dlg-upload.ghost,
+.dlg-toggles-confirms .dlg-toggles-confirm + .dlg-toggles-confirm {
+  background: #fff;
+  color: var(--mira-ink);
+  border: 1px solid rgba(3, 22, 33, 0.14);
+}
+.dlg-paybtn.ghost:hover:not(:disabled),
+.dlg-upload.ghost:hover,
+.dlg-toggles-confirms .dlg-toggles-confirm + .dlg-toggles-confirm:hover {
+  background: var(--mira-mist);
+  border-color: transparent;
+}
+.dlg-paycard-status.paid {
+  color: var(--mira-sage);
+}
+.dlg-paycard-note.warn {
+  color: #8a6d3b;
+}
+.dlg-upload-phone {
+  border-radius: 100px;
+  color: var(--mira-ink);
+  background: #fff;
+  border: 1px solid rgba(3, 22, 33, 0.14);
+}
+.dlg-upload-phone:hover {
+  transform: none;
+  background: var(--mira-mist);
+  border-color: transparent;
+}
+
+/* Switches and the declaration's checkboxes. */
+.dlg-toggles {
+  border: 1px solid var(--mira-hair);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+}
+.dlg-toggles-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+.dlg-toggle-track {
+  background: rgba(3, 22, 33, 0.14);
+  box-shadow: none;
+}
+.dlg-toggle.is-on .dlg-toggle-track {
+  background: var(--mira-slate);
+}
+.dlg-toggle.is-on .dlg-checkbox-box {
+  background: var(--mira-slate);
+  border-color: var(--mira-slate);
+}
+.dlg-select-input {
+  border-radius: 16px;
+  background-color: #fff;
+}
+
+/* Documents asked for in the conversation. */
+.dlg-chat-upload {
+  border: 1px solid var(--mira-hair);
+  border-radius: 16px;
+  background: #fff;
+}
+.dlg-chat-upload.is-done {
+  background: #fff;
+  border-color: rgba(114, 138, 123, 0.5);
+}
+.dlg-chat-upload-status {
+  color: var(--mira-sage);
+}
+
+/* ---- Voice ---- */
+.dlg-voice-bar {
+  background: var(--mira-mist);
+  border: 0;
+  color: var(--mira-ink);
+}
+.dlg-voice-bar-dot {
+  background: var(--mira-slate);
+}
+.dlg-voice-bar.is-error {
+  background: rgba(180, 67, 58, 0.1);
+  color: #8a2f27;
+}
+
+/* ---- The composer: a white pill, "Ask Mira", the pearl at its end ---- */
+.dlg-input-wrap {
+  padding: 26px 16px 12px;
+  background: linear-gradient(180deg, transparent, rgba(249, 248, 245, 0.85) 42%, rgba(249, 248, 245, 0.96) 74%);
+}
+.dlg-input {
+  align-items: center;
+  gap: 6px;
+  padding: 5px 5px 5px 18px;
+  border: 0;
+  border-radius: 28px;
+  background: #fff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 2px 6px rgba(2, 0, 29, 0.06), 0 14px 28px -10px rgba(20, 40, 60, 0.3);
+}
+.dlg-input:focus-within {
+  border: 0;
+  box-shadow: 0 2px 6px rgba(2, 0, 29, 0.06), 0 14px 28px -10px rgba(20, 40, 60, 0.3), 0 0 0 3px rgba(52, 68, 86, 0.14);
+}
+.dlg-input textarea {
+  font-size: 15px;
+  padding: 10px 0;
+  min-height: 42px;
+}
+.dlg-input textarea::placeholder {
+  color: #505b71;
+}
+.dlg-send {
+  width: 42px;
+  height: 42px;
+  background: var(--mira-slate);
+  box-shadow: none;
+}
+.dlg-send:hover:not(:disabled) {
+  transform: none;
+  background: var(--mira-slate-2);
+  box-shadow: none;
+}
+/* Nothing typed, nothing to send: the pill ends in the pearl, as the
+   reference. The arrow comes back with the first character. */
+.dlg-send:disabled {
+  display: none;
+}
+.dlg-send.is-stop {
+  background: var(--mira-ink);
+}
+.dlg-mic,
+.dlg-mic.is-on {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.dlg-mic:hover {
+  background: transparent;
+}
+.dlg-mic.is-listening,
+.dlg-mic.is-speaking {
+  animation: none;
+}
+.dlg-mic .dlg-orb {
+  margin: 0;
+}
+.dlg-input-hint {
+  color: rgba(80, 91, 113, 0.75);
+}
+
+/* The pearl. A sphere of mist and white with the falcon inside it; it turns
+   while Mira is listening and breathes while she speaks. */
+.dlg-orb {
+  --orb-1: #dde6ed;
+  --orb-2: #9db0c0;
+  --orb-dark: #63788f;
+  margin-top: 0;
+}
+.dlg-orb-bloom {
+  inset: -22%;
+  background: radial-gradient(circle, rgba(157, 176, 192, 0.5), transparent 70%);
+  filter: blur(5px);
+  opacity: 0.8;
+}
+.dlg-orb-body {
+  background:
+    radial-gradient(circle at 32% 26%, #ffffff 0%, rgba(255, 255, 255, 0) 46%),
+    radial-gradient(circle at 70% 80%, #9db0c0, transparent 62%),
+    linear-gradient(150deg, #f4f6f8, #c9d5de);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+    inset 0 -6px 12px -6px rgba(74, 93, 110, 0.55),
+    0 4px 12px rgba(10, 30, 45, 0.16);
+}
+.dlg-orb-body::after {
+  content: "";
+  position: absolute;
+  inset: 20%;
+  background: #596d84;
+  -webkit-mask: url("/mira-icon.svg") center / contain no-repeat;
+  mask: url("/mira-icon.svg") center / contain no-repeat;
+  z-index: 2;
+}
+.dlg-orb-sheen {
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(255, 255, 255, 0.85) 50deg, transparent 120deg, transparent 230deg, rgba(229, 200, 161, 0.55) 290deg, transparent 340deg);
+  mix-blend-mode: normal;
+  opacity: 0.55;
+  animation-duration: 18s;
+}
+.dlg-orb-flow.a {
+  background: radial-gradient(circle, rgba(229, 200, 161, 0.75), transparent 70%);
+}
+.dlg-orb-flow.b {
+  background: radial-gradient(circle, rgba(157, 176, 192, 0.8), transparent 72%);
+}
+.dlg-orb-spec {
+  opacity: 0.6;
+}
+.dlg-orb[data-state="thinking"] .dlg-orb-sheen {
+  animation-duration: 3s;
+  opacity: 0.9;
+}
+.dlg-orb[data-state="speaking"] .dlg-orb-body {
+  animation-duration: 1.3s;
+}
+
+/* ---- The application panel: a card with the brand gradient as its head ---- */
+.dlg-case-inner {
+  background: #fff;
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 2px 6px rgba(2, 0, 29, 0.06), 0 14px 28px -10px rgba(20, 40, 60, 0.3);
+  padding: 0 18px 18px;
+  gap: 14px;
+  overflow: hidden;
+}
+.dlg-case-head {
+  margin: 0 -18px 0;
+  padding: 15px 20px 14px;
+  border-bottom: 0;
+  background: var(--mira-brand-gradient);
+  color: #fff;
+}
+.dlg-case-head h2 {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+.dlg-case-sub {
+  color: rgba(255, 255, 255, 0.82);
+}
+.dlg-case-head-icon {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  border-radius: 100px;
+}
+.dlg-status {
+  border: 0;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.dlg-status.ready {
+  background: #fff;
+  color: var(--mira-sage);
+}
+.dlg-status.submitted {
+  background: var(--mira-sage);
+  color: #fff;
+}
+.dlg-status.escalated {
+  background: var(--mira-sand);
+  color: var(--mira-ink);
+}
+.dlg-card h3 {
+  color: var(--c-text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.dlg-card h3 svg {
+  color: var(--mira-slate);
+}
+.dlg-field + .dlg-field,
+.dlg-doc + .dlg-doc,
+.dlg-docslot + .dlg-docslot,
+.dlg-checklist li {
+  border-top-color: var(--mira-hair);
+  border-bottom-color: var(--mira-hair);
+}
+.dlg-field-value {
+  color: var(--mira-ink);
+}
+.dlg-field-pencil:hover {
+  color: var(--mira-slate);
+  background: var(--mira-mist);
+}
+.dlg-field-edit input {
+  border-color: var(--mira-slate);
+  border-radius: 10px;
+}
+.dlg-field-editbtn.ok {
+  background: var(--mira-slate);
+  border-color: var(--mira-slate);
+}
+.dlg-checklist li.done svg {
+  color: var(--mira-sage);
+}
+.dlg-doc-status.uploaded,
+.dlg-doc-status.accepted {
+  color: var(--mira-sage);
+  border-color: rgba(114, 138, 123, 0.5);
+  background: rgba(114, 138, 123, 0.1);
+}
+.dlg-doc-disclaimer {
+  border: 0;
+  border-radius: 14px;
+  background: var(--mira-fill);
+}
+.dlg-doc-disclaimer svg {
+  color: var(--mira-slate);
+}
+.dlg-reference {
+  border: 0;
+  border-radius: 14px;
+  background: rgba(114, 138, 123, 0.14);
+}
+.dlg-empty-icon {
+  color: var(--mira-slate);
+  background: var(--mira-mist);
+  box-shadow: none;
+  border-radius: 100px;
+}
+.dlg-boxes {
+  border: 1px solid var(--mira-hair);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+}
+.dlg-boxes-head {
+  border-bottom-color: var(--mira-hair);
+}
+.dlg-boxes-count {
+  background: var(--mira-fill);
+  color: var(--mira-ink);
+}
+.dlg-box-renew {
+  border: 0;
+  background: var(--mira-slate);
+  color: #fff;
+}
+.dlg-box-renew:hover {
+  background: var(--mira-slate-2);
+}
+.dlg-back-chat {
+  border: 0;
+  background: #fff;
+  color: var(--mira-ink);
+  box-shadow: var(--mira-chip-shadow);
+}
+.dlg-auth-banner {
+  border: 0;
+  border-radius: 16px;
+  background: rgba(212, 180, 131, 0.18);
+  color: var(--mira-ink);
+}
+.dlg-auth-banner.is-info {
+  background: var(--mira-mist);
+}
+.dlg-qr-card {
+  border-radius: 24px;
+}
+.dlg-qr-img {
+  border-color: var(--mira-hair);
+}
+
+/* ---- The mobile upload page ---- */
+.dlg-root.dlg-m {
+  background:
+    radial-gradient(60% 30% at 88% 100%, rgba(229, 200, 161, 0.42), transparent 72%),
+    linear-gradient(208deg, #c9d5de 0%, #f9f8f5 46%, #f9f8f5 100%);
+}
+.dlg-m-head {
+  border-bottom-color: var(--mira-hair);
+  background: transparent;
+  justify-content: center;
+}
+.dlg-m-head .dlg-header-logo {
+  height: 28px;
+}
+.dlg-m-slot {
+  border: 1px solid var(--mira-hair);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+}
+.dlg-m-done {
+  border: 0;
+  background: rgba(114, 138, 123, 0.14);
+  color: var(--mira-sage);
+}
+
+/* ---- On a phone ---- */
+@media (max-width: 599px) {
+  .dlg-header {
+    padding: 10px 12px 8px;
+  }
+  .dlg-header-logo {
+    height: 38px;
+    max-width: none;
+  }
+  .dlg-header-entity {
+    height: 14px;
+  }
+  .dlg-chip,
+  .dlg-chip.icon-only,
+  .dlg-chip.lang,
+  .dlg-chip.is-auth,
+  .dlg-chip.dlg-mobile-toggle {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 10px;
+  }
+  .dlg-chip.icon-only {
+    width: 36px;
+    padding: 0;
+  }
+  .dlg-chip svg {
+    width: 18px;
+    height: 18px;
+  }
+  .dlg-messages {
+    padding: 14px 12px 24px;
+  }
+  .dlg-case,
+  .dlg-root.is-full .dlg-case {
+    background: #f9f8f5;
+  }
+  .dlg-case-inner {
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0 16px 28px;
+  }
+  .dlg-case-head {
+    margin: 0 -16px 0;
+  }
+  .dlg-cards {
+    grid-template-columns: 1fr;
+  }
+}
+/* THE HEADER ON A PHONE.
+   The reference centres the title between one control on each side. This
+   widget can carry five (language, profile, withdraw, start over, the
+   application) and five discs leave no middle to centre in: the lockup was
+   pushed to the edge. Up to three controls share the row with it; four or
+   more take a second row under it, so the lockup is always where the
+   reference puts it and every control keeps its 36px. */
+@media (max-width: 599px) {
+  .dlg-header {
+    grid-template-columns: auto 1fr auto;
+  }
+  .dlg-brand {
+    grid-column: 2;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-actions {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-chip,
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-chip.icon-only {
+    height: 34px;
+    min-width: 34px;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-chip.icon-only {
+    width: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dlg-tool-spinner {
+    animation: none;
+  }
+}
+
+/* =========================================================================
+   MIRA 2.0, second pass: the reference's EXPERIENCE, not only its colours.
+   The journey as a card in the conversation, choices as rows, slide to pay,
+   a titled header with one disc each side, the application as an overlay.
+   ========================================================================= */
+
+/* ---- Header: disc · title (or lockup) · person ---- */
+.dlg-header {
+  grid-template-columns: auto 1fr auto;
+}
+.dlg-menu {
+  grid-column: 1;
+  position: relative;
+  display: inline-flex;
+}
+.dlg-brand {
+  grid-column: 2;
+  justify-self: center;
+}
+.dlg-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--mira-ink);
+  text-align: center;
+  letter-spacing: -0.01em;
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dlg-brand .dlg-title + .dlg-header-entity {
+  height: 20px;
+  margin-top: 4px;
+}
+.dlg-menu-list {
+  inset-inline-end: auto;
+  inset-inline-start: 0;
+  min-width: 248px;
+}
+.dlg-profile-item em {
+  display: block;
+}
+.dlg-profile-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dlg-profile-item.is-withdraw:hover {
+  background: rgba(180, 67, 58, 0.1);
+}
+.dlg-chip.icon-only.is-open {
+  background: var(--mira-slate);
+  color: #fff;
+}
+/* The previous pass's two-row phone header is no longer needed: there are two
+   discs now, as in the reference. */
+@media (max-width: 599px) {
+  .dlg-header,
+  .dlg-header:has(.dlg-actions > :nth-child(4)) {
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    padding: 10px 12px 8px;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-brand {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .dlg-header:has(.dlg-actions > :nth-child(4)) .dlg-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .dlg-title {
+    font-size: 17px;
+    max-width: 52vw;
+  }
+}
+
+/* The steps strip above the conversation is the journey card's dots now. */
+.dlg-progress-top {
+  display: none;
+}
+
+/* ---- The conversation reads as the reference's phone column ---- */
+.dlg-messages {
+  max-width: 640px;
+  gap: 12px;
+}
+.dlg-input-wrap > * {
+  max-width: 640px;
+}
+/* The person's message carries the reference's two ticks after its time. */
+.dlg-msg.user .dlg-msg-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dlg-msg.user .dlg-msg-time::after {
+  content: "";
+  width: 15px;
+  height: 10px;
+  background: #4f86c6;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 6.5l3.5 3.5L11 3'/%3E%3Cpath d='M7 6.5l3.5 3.5L17 3'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 6.5l3.5 3.5L11 3'/%3E%3Cpath d='M7 6.5l3.5 3.5L17 3'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ---- The journey card ---- */
+.dlg-rail {
+  position: relative;
+  margin: 10px 0 4px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--mira-brand-gradient);
+  box-shadow: 0 2px 6px rgba(2, 0, 29, 0.06), 0 14px 28px -10px rgba(20, 40, 60, 0.3);
+  animation: dlg-rise 0.45s var(--ease) both;
+}
+/* The soft arc of light across the gradient, as the reference draws it. */
+.dlg-rail::before {
+  content: "";
+  position: absolute;
+  inset: -40% -30% auto auto;
+  width: 90%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 62%);
+  pointer-events: none;
+}
+.dlg-rail-head {
+  position: relative;
+  padding: 14px 20px 12px;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.dlg-rail-body {
+  position: relative;
+  margin: 0 8px 8px;
+  padding: 14px 14px 12px;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--mira-ink);
+}
+.dlg-rail.is-plain {
+  background: #fff;
+  box-shadow: var(--mira-row-shadow);
+  border: 1px solid var(--mira-hair);
+}
+.dlg-rail.is-plain::before {
+  display: none;
+}
+.dlg-rail.is-plain .dlg-rail-body {
+  margin: 0;
+  padding: 10px;
+}
+.dlg-rail-dots {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 0 12px;
+}
+.dlg-rail-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+}
+.dlg-rail-dots span.is-done {
+  background: rgba(255, 255, 255, 0.7);
+}
+.dlg-rail-dots span.is-now {
+  background: #fff;
+}
+.dlg-rail .dlg-cards,
+.dlg-rail .dlg-paycard {
+  margin: 0;
+}
+.dlg-rail .dlg-paycard {
+  border: 0;
+  box-shadow: none;
+  padding: 2px 2px 4px;
+  background: transparent;
+}
+
+/* ---- Choices as rows: title, a line under it, the chevron ---- */
+.dlg-cards {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.dlg-card-opt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "head price"
+    "desc price"
+    "attrs price"
+    "note price";
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 12px 40px 12px 16px;
+  border-radius: 16px;
+  box-shadow: var(--mira-row-shadow);
+}
+[dir="rtl"] .dlg-card-opt {
+  padding: 12px 16px 12px 40px;
+}
+.dlg-card-opt-head { grid-area: head; }
+.dlg-card-opt-desc { grid-area: desc; }
+.dlg-card-opt-attrs { grid-area: attrs; margin-top: 2px; gap: 1px; }
+.dlg-card-opt-pricenote { grid-area: note; margin-top: 0; }
+.dlg-card-opt-price {
+  grid-area: price;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 15px;
+  white-space: nowrap;
+  text-align: end;
+  align-self: center;
+}
+.dlg-card-opt-head + .dlg-card-opt-price {
+  padding-top: 0;
+}
+.dlg-card-opt-desc {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.dlg-card-opt-attr {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.dlg-card-opt-attr .v {
+  font-weight: 500;
+}
+.dlg-card-opt-attr:has(.v.long) {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.dlg-card-opt-attr .v.long {
+  text-align: start;
+}
+.dlg-card-opt-pricenote {
+  font-size: 11px;
+}
+.dlg-card-opt.is-tappable::after {
+  inset-inline-end: 16px;
+}
+.dlg-card-opt.is-selected .dlg-card-opt-attr .k {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* ---- Slide to pay ---- */
+.dlg-slide-wrap {
+  margin-top: 12px;
+}
+.dlg-slide {
+  position: relative;
+  height: 58px;
+  border-radius: 100px;
+  background: linear-gradient(90deg, #8aa296, #728a7b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -2px 6px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overflow: hidden;
+}
+.dlg-slide::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  inset-inline-end: auto;
+  width: calc(56px + (100% - 56px) * var(--fill, 0));
+  background: #728a7b;
+  border-radius: 100px;
+  transition: width 0.25s var(--ease-out);
+}
+.dlg-slide.is-dragging::before {
+  transition: none;
+}
+.dlg-slide.is-done,
+.dlg-slide.is-done::before {
+  background: #728a7b;
+}
+.dlg-slide.is-off {
+  opacity: 0.55;
+}
+.dlg-slide-label {
+  position: relative;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 0 60px;
+  text-align: center;
+}
+.dlg-slide-knob {
+  position: absolute;
+  top: 5px;
+  inset-inline-start: 5px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  padding: 0;
+  transition: transform 0.28s var(--ease-out), background 0.2s;
+  z-index: 1;
+}
+.dlg-slide.is-dragging .dlg-slide-knob {
+  transition: none;
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.35);
+}
+.dlg-slide.is-done .dlg-slide-knob {
+  background: rgba(255, 255, 255, 0.3);
+  cursor: default;
+}
+.dlg-slide-knob:disabled {
+  cursor: default;
+}
+.dlg-slide-knob .dlg-tool-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  background: transparent;
+  animation: dlg-spin 0.7s linear infinite;
+}
+[dir="rtl"] .dlg-slide-arrow {
+  transform: scaleX(-1);
+}
+.dlg-slide-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--c-text-muted);
+}
+.dlg-root :where(.dlg-slide-knob):active {
+  transform: none;
+}
+.dlg-paycard-note {
+  margin-top: 10px;
+}
+.dlg-paycard .dlg-paybtn.ghost {
+  margin-top: 8px;
+  height: 40px;
+  font-size: 13.5px;
+}
+
+/* ---- The composer's plus ---- */
+.dlg-plus {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  margin-inline-start: -10px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mira-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.dlg-plus:hover {
+  background: var(--mira-mist);
+}
+
+/* ---- The application: a sheet over the conversation, at every width ---- */
+.dlg-split {
+  position: relative;
+}
+.dlg-case,
+.dlg-root.is-full .dlg-case {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  flex: none;
+  display: none;
+  z-index: 40;
+  padding: 0;
+  animation: none;
+  overflow-y: auto;
+  background: rgba(7, 30, 44, 0.28);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.dlg-root.is-mobile-case .dlg-case,
+.dlg-root.is-full.is-mobile-case .dlg-case {
+  display: block;
+  animation: dlg-fade-in 0.2s var(--ease) both;
+}
+.dlg-case-inner {
+  max-width: 560px;
+  margin: 18px auto 24px;
+  border-radius: 24px;
+  box-shadow: 0 2px 8px rgba(2, 0, 29, 0.06), 0 22px 48px -14px rgba(20, 40, 60, 0.34);
+  animation: dlg-rise 0.3s var(--ease) both;
+}
+.dlg-back-chat {
+  display: inline-flex;
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  box-shadow: none;
+  margin-inline-end: 6px;
+}
+.dlg-back-chat:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+@media (max-width: 599px) {
+  .dlg-case,
+  .dlg-root.is-full .dlg-case {
+    background: #f9f8f5;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .dlg-case-inner {
+    max-width: none;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+/* A narrow conversation (the widget, a phone): the price goes under the
+   words, not beside them, so the row keeps its measure. */
+@container dlgchat (max-width: 520px) {
+  .dlg-card-opt {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "desc"
+      "attrs"
+      "price"
+      "note";
+    row-gap: 3px;
+  }
+  .dlg-card-opt-price {
+    text-align: start;
+    margin-top: 4px;
+    font-size: 15.5px;
+  }
+  .dlg-card-opt-attr:has(.v.long) {
+    flex-direction: column;
+  }
+}
+
+/* Inside the journey card the blocks are one surface: no edges of their own. */
+.dlg-rail-body > * + * {
+  margin-top: 12px;
+}
+.dlg-rail .dlg-summary,
+.dlg-rail .dlg-toggles,
+.dlg-rail .dlg-cardselect {
+  margin: 0;
+}
+.dlg-rail .dlg-toggles {
+  border: 0;
+  box-shadow: none;
+  padding: 2px 2px 0;
+}
+.dlg-rail .dlg-summary-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mira-ink);
+  padding: 2px 0 8px;
+}
+.dlg-rail .dlg-summary {
+  background: transparent;
+}
+.dlg-rail .dlg-summary-rows {
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--mira-fill);
+}
+.dlg-rail .dlg-summary-total {
+  padding: 12px 2px 2px;
+  border-top: 0;
+}
+.dlg-rail .dlg-summary-total .dlg-summary-v {
+  font-size: 26px;
+}
+
+/* The method's name on the slide stays on one line, clear of the knob. */
+.dlg-slide-label {
+  padding-inline: 62px 16px;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* The sheet's head on a phone: the way back is a disc, the title keeps its room. */
+@media (max-width: 599px) {
+  .dlg-back-chat {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+  }
+  .dlg-back-chat svg {
+    width: 16px;
+    height: 16px;
+  }
+  .dlg-case-head-icon {
+    display: none;
+  }
+}
+
+/* =========================================================================
+   Final polish, 2 December 2026: contrast, touch targets, small and short
+   screens, notches, keyboards.
+   ========================================================================= */
+
+/* The slide track's white label needs 4.5:1; the lighter sage gave 3.5:1. */
+.dlg-slide {
+  background: linear-gradient(90deg, #6f8a7a, #5e7a68);
+}
+.dlg-slide::before,
+.dlg-slide.is-done,
+.dlg-slide.is-done::before {
+  background: #5e7a68;
+}
+.dlg-slide-hint {
+  color: #505b71;
+}
+
+/* Every row and chip is at least 44px tall for a thumb. */
+.dlg-card-opt,
+.dlg-starter,
+.dlg-chat-btn,
+.dlg-profile-item {
+  min-height: 44px;
+}
+.dlg-chat-btn {
+  padding-block: 10px;
+}
+
+/* A phone with a notch: the header clears the status bar. */
+.dlg-header {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+@media (max-width: 599px) {
+  .dlg-header {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* Small phones (360px and under): tighter gutters, the title keeps its room. */
+@media (max-width: 380px) {
+  .dlg-header {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .dlg-title {
+    font-size: 16px;
+    max-width: 46vw;
+  }
+  .dlg-header-logo {
+    height: 34px;
+  }
+  .dlg-messages {
+    padding: 12px 10px 20px;
+  }
+  .dlg-msg {
+    max-width: 90%;
+  }
+  .dlg-bubble {
+    padding: 11px 14px 8px;
+    font-size: 14px;
+  }
+  .dlg-rail-body {
+    margin: 0 6px 6px;
+    padding: 12px 10px 10px;
+  }
+  .dlg-rail-head {
+    padding: 12px 16px 10px;
+    font-size: 16px;
+  }
+  .dlg-card-opt {
+    padding: 11px 36px 11px 13px;
+  }
+  [dir="rtl"] .dlg-card-opt {
+    padding: 11px 13px 11px 36px;
+  }
+  .dlg-input-wrap {
+    padding-inline: 10px;
+  }
+  .dlg-input {
+    padding-inline-start: 14px;
+  }
+  .dlg-paycard-amount {
+    font-size: 24px;
+  }
+}
+
+/* A short viewport (a phone on its side, a small embed): the header gives
+   the conversation the height back. */
+@media (max-height: 520px) {
+  .dlg-header {
+    padding-block: 6px;
+  }
+  .dlg-header-logo {
+    height: 30px;
+  }
+  .dlg-header-entity {
+    display: none;
+  }
+  .dlg-brand .dlg-title {
+    font-size: 15px;
+  }
+  .dlg-chip,
+  .dlg-chip.icon-only {
+    height: 34px;
+    min-width: 34px;
+  }
+  .dlg-chip.icon-only {
+    width: 34px;
+  }
+  .dlg-messages {
+    padding-top: 10px;
+  }
+  .dlg-input-wrap {
+    padding-top: 16px;
+  }
+}
+
+/* The sheet on a tablet: a card with room around it, not full-bleed. */
+@media (min-width: 600px) and (max-width: 900px) {
+  .dlg-case-inner {
+    max-width: calc(100% - 32px);
+  }
+}
+
+/* Keyboard users see where they are on the journey card's rows and the knob. */
+.dlg-card-opt.is-tappable:focus-visible,
+.dlg-starter:focus-visible,
+.dlg-slide-knob:focus-visible {
+  outline: 2px solid rgba(52, 68, 86, 0.75);
+  outline-offset: 2px;
+}
+
+/* Reduced motion: the card arrives still, the pearl holds, the slide snaps. */
+@media (prefers-reduced-motion: reduce) {
+  .dlg-rail,
+  .dlg-case-inner,
+  .dlg-case {
+    animation: none !important;
+  }
+  .dlg-slide::before,
+  .dlg-slide-knob {
+    transition: none !important;
+  }
+}

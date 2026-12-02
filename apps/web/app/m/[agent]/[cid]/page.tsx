@@ -12,6 +12,7 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import { tr, evalCondition, type Locale, type LocalizedString } from "@dialog/config";
+import { miraRootVars } from "@/lib/miraBrand";
 
 /**
  * Mobile document-upload hand-off page (feedback FB-6). A desktop user scans the
@@ -161,19 +162,8 @@ export default function MobileUploadPage() {
 
   const t = STR[locale];
   const dir = locale === "ar" ? "rtl" : "ltr";
-  const c = agent?.theme.colors ?? {};
-  const rootStyle = {
-    ["--c-primary" as string]: c.primary,
-    ["--c-primary-fg" as string]: c.primaryForeground,
-    ["--c-surface" as string]: c.surface,
-    ["--c-surface-muted" as string]: c.surfaceMuted,
-    ["--c-text" as string]: c.text,
-    ["--c-text-muted" as string]: c.textMuted,
-    ["--c-border" as string]: c.border,
-    ["--c-success" as string]: c.success,
-    ["--c-warning" as string]: c.warning,
-    ["--c-danger" as string]: c.danger,
-  } as React.CSSProperties;
+  // MIRA 2.0: the page wears Mira's palette; the entity keeps its logo in the header.
+  const rootStyle = miraRootVars() as React.CSSProperties;
 
   const allDone = docSlots.length > 0 && docSlots.every((d) => d.status === "uploaded" || d.status === "accepted");
 

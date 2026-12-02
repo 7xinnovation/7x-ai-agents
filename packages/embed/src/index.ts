@@ -164,7 +164,7 @@ function injectStyles(cfg: BootConfig) {
   // we would otherwise land on.
   const left = cfg.position === "bottom-left";
   const css = `
-  :root{--dlg-accent:#2626a1;--dlg-accent-2:#1c1c7d;--dlg-accent-fg:#fff;
+  :root{--dlg-accent:#344456;--dlg-accent-2:#2b3949;--dlg-accent-fg:#fff;
     --dlg-bottom:24px;--dlg-side:24px;
     --dlg-left:${left ? "var(--dlg-side)" : "auto"};--dlg-right:${left ? "auto" : "var(--dlg-side)"}}
   .dlg-launcher{position:fixed;bottom:var(--dlg-bottom);left:var(--dlg-left);right:var(--dlg-right);z-index:2147483000;width:56px;height:56px;border-radius:9999px;border:none;cursor:pointer;padding:0;
@@ -216,20 +216,15 @@ function injectStyles(cfg: BootConfig) {
   document.head.appendChild(style);
 }
 
-// Apply the agent's brand color to the launcher so it matches each company.
+// Apply the agent's launcher placement (its colour is Mira's, see injectStyles).
 async function applyTheme(cfg: BootConfig) {
   try {
     const res = await fetch(`${cfg.host}/api/agents/${encodeURIComponent(cfg.agent)}`);
     if (!res.ok) return;
     const data = await res.json();
-    const primary: string | undefined = data?.theme?.colors?.primary;
-    const fg: string | undefined = data?.theme?.colors?.primaryForeground;
-    if (primary) {
-      document.documentElement.style.setProperty("--dlg-accent", primary);
-      // Slightly darker same-hue shade for depth (no light-to-bright gradient).
-      document.documentElement.style.setProperty("--dlg-accent-2", `color-mix(in srgb, ${primary} 86%, black)`);
-    }
-    if (fg) document.documentElement.style.setProperty("--dlg-accent-fg", fg);
+    // MIRA 2.0 (PMO, 2 December 2026): the launcher is Mira's slate on every
+    // host, as the chat inside it is Mira's. The tenant's primary used to be
+    // read here; it is no longer applied.
 
     // Placement, unless the host pinned it on the script tag. Hosts should not
     // have to edit their page for us to move out of the way of something else in

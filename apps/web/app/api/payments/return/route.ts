@@ -126,16 +126,16 @@ export async function GET(req: NextRequest) {
 
   const headline = status === "paid" ? t.paid : status === "failed" ? t.failed : t.pending;
   const sub = status === "paid" ? t.backPaid : t.backOther;
-  const colour = status === "paid" ? "#0F9D58" : status === "failed" ? "#D23F31" : "#5B6478";
+  const colour = status === "paid" ? "#728a7b" : status === "failed" ? "#b4433a" : "#505b71";
   const dir = locale === "ar" ? "rtl" : "ltr";
 
   const html = `<!doctype html><html lang="${locale}" dir="${dir}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${headline}</title><style>
 body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;
-font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f8fc;color:#0f172a}
-.card{background:#fff;border:1px solid #e1e8f0;border-radius:14px;padding:32px 36px;text-align:center;max-width:380px}
-h1{font-size:18px;margin:0 0 8px;color:${colour}}p{margin:0;font-size:14px;color:#5B6478;line-height:1.6}
+font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;background:#f9f8f5;color:#071e2c}
+.card{background:#fff;border:0;border-radius:24px;padding:32px 36px;text-align:center;max-width:380px;box-shadow:0 2px 6px rgba(2,0,29,.06),0 14px 28px -10px rgba(20,40,60,.3)}
+h1{font-size:18px;margin:0 0 8px;color:${colour}}p{margin:0;font-size:14px;color:#505b71;line-height:1.6}
 </style></head><body><div class="card"><h1>${headline}</h1><p>${sub}</p></div>
 ${status === "paid" ? `<script>setTimeout(function(){window.close();},1600);</script>` : ""}
 </body></html>`;

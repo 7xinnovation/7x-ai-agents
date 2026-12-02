@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       try { targetOrigin = new URL(returnTo).origin; } catch { /* keep default */ }
       const origin = JSON.stringify(targetOrigin);
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>Sign-in complete</title></head>
-<body style="font-family:-apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#5b6478">
+<body style="font-family:-apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#505b71;background:#f9f8f5">
 <p>Returning you to the chat…</p>
 <script>try{if(window.opener)window.opener.postMessage(${payload},${origin});}catch(e){}window.close();</script>
 </body></html>`;

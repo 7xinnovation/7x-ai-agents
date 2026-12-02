@@ -142,7 +142,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ refe
   // name — to a customer who had just bought from Emirates Post.
   const logoUrl = theme?.logoUrl ?? "";
   const primary =
-    (agent?.definition as { theme?: { colors?: { primary?: string } } } | null)?.theme?.colors?.primary || "#2626a1";
+    (agent?.definition as { theme?: { colors?: { primary?: string } } } | null)?.theme?.colors?.primary || "#344456";
   // What Emirates Post's own responses said happened, read back from the audit
   // log. A renewal begun from "manage my PO Box" stays under the manage journey,
   // so the journey key alone called it "PO Box management" on the receipt for a

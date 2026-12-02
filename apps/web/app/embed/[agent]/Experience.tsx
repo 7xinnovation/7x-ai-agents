@@ -18,6 +18,8 @@ import {
   Circle,
   Warning,
   ArrowRight,
+  List,
+  Plus,
   UploadSimple,
   ArrowClockwise,
   LockSimple,
@@ -34,9 +36,9 @@ import {
 } from "@phosphor-icons/react";
 import QRCode from "qrcode";
 import { tr, evalCondition, type CaseState, type Locale } from "@dialog/config";
-import { Microphone } from "@phosphor-icons/react";
+import { MIRA, miraRootVars } from "@/lib/miraBrand";
 import { docSignature } from "@/lib/caseDocs";
-import { Markdown, TypewriterMarkdown, type UploadCtx, type BatchFile } from "./Markdown";
+import { Markdown, TypewriterMarkdown, Rail, RailContext, SlideToPay, type UploadCtx, type BatchFile } from "./Markdown";
 import { useVoiceChat } from "./useVoiceChat";
 import { useTurnstile } from "./useTurnstile";
 import type { PublicAgent } from "./types";
@@ -45,12 +47,9 @@ import { maskForDisplay } from "@/lib/maskIdentity";
 import { openExternal, isNative, postNative, nativeToken, nativeHandoff, onNativeEvent, type ExternalWindow } from "./nativeBridge";
 import { humanizeKey, humanizeValue } from "./humanize";
 
-/** Mira's brand azure (from the wordmark) — the single accent, applied across
- *  every tenant so the assistant reads as Mira, not the host brand. (The
- *  assistant was Aisha until FB-1889, 12 October 2026.) */
-const MIRA_BLUE = "#2b90ee";
-
-/** The Mira presence: a small layered sphere (styled by .dlg-orb in globals). */
+/** The Mira presence: the pearl (styled by .dlg-orb in mira.css) — the voice
+ *  control on the composer, as in the PMO's Mira 2.0 reference. The falcon sits
+ *  inside it. */
 function Orb({ size = 25, state = "idle" }: { size?: number; state?: "idle" | "thinking" | "speaking" }) {
   return (
     <span className="dlg-orb" style={{ ["--orb-size" as string]: `${size}px` }} data-state={state} aria-hidden="true">
@@ -108,7 +107,7 @@ function messageTime(at: string | null | undefined, locale: string): string {
 
 export const STR = {
   en: {
-    placeholder: "Type your message…",
+    placeholder: "Ask Mira",
     sources: "Sources",
     case: "Your application",
     caseSub: "Builds itself as you talk",
@@ -179,13 +178,16 @@ export const STR = {
     scanHint: "Scan this code with your phone camera to open the upload page for this application. Files you add there appear here automatically.",
     done: "Done",
     caseTab: "Your application",
+    menu: "Menu",
+    language: "العربية",
+    openCase: "Open your application",
     backToChat: "Back to chat",
     caseStatus: { draft: "Draft", ready: "Ready", submitted: "Submitted", escalated: "Escalated" } as Record<string, string>,
     docStatus: { pending: "pending", uploaded: "uploaded", rejected: "rejected", accepted: "accepted" } as Record<string, string>,
     missingKind: { field: "field", document: "document" } as Record<string, string>,
   },
   ar: {
-    placeholder: "اكتب رسالتك…",
+    placeholder: "اسأل ميره",
     sources: "المصادر",
     case: "طلبك",
     caseSub: "يُبنى أثناء حديثك",
@@ -253,6 +255,9 @@ export const STR = {
     scanHint: "امسح هذا الرمز بكاميرا هاتفك لفتح صفحة رفع المستندات لهذا الطلب. الملفات التي تضيفها هناك تظهر هنا تلقائياً.",
     done: "تم",
     caseTab: "طلبك",
+    menu: "القائمة",
+    language: "English",
+    openCase: "افتح طلبك",
     backToChat: "العودة للمحادثة",
     caseStatus: { draft: "مسودة", ready: "جاهز", submitted: "تم الإرسال", escalated: "محوّل لموظف" } as Record<string, string>,
     docStatus: { pending: "قيد الانتظار", uploaded: "تم الرفع", rejected: "مرفوض", accepted: "مقبول" } as Record<string, string>,
@@ -524,49 +529,51 @@ function PaymentCard({
     };
   }, [phase, conversationId, payment.reference, onPaid, strings]);
 
+  // MIRA 2.0: the reference's payment step — the amount large, a slide to pay.
+  // The slide opens the gateway's page exactly as the button did.
   return (
-    <div className={`dlg-paycard ${phase}`}>
-      <div className="dlg-paycard-head">
-        <span className="dlg-paycard-icon">
-          <LockSimple size={14} weight="fill" />
-        </span>
-        <span className="dlg-paycard-title">{strings.securePayment}</span>
-        <span className="dlg-paycard-amount">{amountFmt}</span>
-      </div>
-      {phase === "ready" ? (
-        <>
-          <button className="dlg-paybtn" onClick={openPopup} disabled={!payment.link}>
-            {strings.payNow}
-            <ArrowSquareOut size={15} weight="bold" />
-          </button>
-          {note ? <div className="dlg-paycard-note warn">{note}</div> : null}
-          <div className="dlg-paycard-note">{strings.payNote}</div>
-        </>
-      ) : null}
-      {phase === "waiting" ? (
-        <div className="dlg-paycard-status">
-          <span className="dlg-tool-spinner" />
-          {strings.payWaiting}
+    <Rail>
+      <div className={`dlg-paycard ${phase}`}>
+        <div className="dlg-paycard-head">
+          <span className="dlg-paycard-icon">
+            <LockSimple size={14} weight="fill" />
+          </span>
+          <span className="dlg-paycard-title">{strings.securePayment}</span>
+          <span className="dlg-paycard-amount">{amountFmt}</span>
         </div>
-      ) : null}
-      {phase === "paid" ? (
-        <div className="dlg-paycard-status paid">
-          <CheckCircle size={16} weight="fill" />
-          {strings.payPaid}
-        </div>
-      ) : null}
-      {phase === "failed" ? (
-        <>
-          <div className="dlg-paycard-status failed">
-            <Warning size={16} weight="fill" />
-            {strings.payFailed}
+        {phase === "ready" || phase === "waiting" || phase === "paid" ? (
+          <SlideToPay
+            method={strings.securePayment}
+            onPay={openPopup}
+            state={phase === "paid" ? "done" : phase === "waiting" ? "busy" : "ready"}
+            disabled={!payment.link}
+            locale={locale}
+          />
+        ) : null}
+        {phase === "ready" ? (
+          <>
+            {note ? <div className="dlg-paycard-note warn">{note}</div> : null}
+            <div className="dlg-paycard-note">{strings.payNote}</div>
+          </>
+        ) : null}
+        {phase === "waiting" ? (
+          <div className="dlg-paycard-status">
+            {strings.payWaiting}
           </div>
-          <button className="dlg-paybtn ghost" onClick={openPopup} disabled={!payment.link}>
-            {strings.payRetry}
-          </button>
-        </>
-      ) : null}
-    </div>
+        ) : null}
+        {phase === "failed" ? (
+          <>
+            <div className="dlg-paycard-status failed">
+              <Warning size={16} weight="fill" />
+              {strings.payFailed}
+            </div>
+            <button className="dlg-paybtn ghost" onClick={openPopup} disabled={!payment.link}>
+              {strings.payRetry}
+            </button>
+          </>
+        ) : null}
+      </div>
+    </Rail>
   );
 }
 
@@ -933,7 +940,6 @@ export function Experience({
 
   const t = STR[locale];
   const dir = locale === "ar" ? "rtl" : "ltr";
-  const c = agent.theme.colors;
 
   // Field/document key -> localized label, across all journeys.
   const labelMap = useMemo(() => {
@@ -1075,6 +1081,13 @@ export function Experience({
    * Derived here beside the percentage rather than in the markup, so the bar
    * and the steps can never disagree about which step is live.
    */
+  // The service the conversation is in, by name: the header's title and the
+  // journey card's head (MIRA 2.0). Empty before a journey is chosen.
+  const journeyTitle = useMemo(() => {
+    if (!caseState?.journeyKey) return "";
+    const j = agent.journeys.find((x) => x.key === caseState.journeyKey);
+    return j ? tr(j.title, locale) : "";
+  }, [caseState?.journeyKey, agent, locale]);
   const journeySteps = useMemo(() => {
     if (!caseState?.journeyKey) return null;
     const j = agent.journeys.find((x) => x.key === caseState.journeyKey);
@@ -1429,6 +1442,10 @@ export function Experience({
   const switchAccount = useRef(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
+  // MIRA 2.0: the header's left disc opens a menu (the reference's drawer
+  // control) holding what used to be a row of chips.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const toggleExpanded = useCallback(() => {
     const next = !expanded;
     setExpanded(next);
@@ -1854,6 +1871,21 @@ export function Experience({
       document.removeEventListener("keydown", esc);
     };
   }, [profileOpen]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: MouseEvent | TouchEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menuOpen]);
   // Signed out by any route — the menu must not outlive the session it describes.
   useEffect(() => { if (!authenticated) setProfileOpen(false); }, [authenticated]);
 
@@ -3221,25 +3253,10 @@ export function Experience({
   // Stable callback for PaymentCard so its polling effect isn't reset each render.
   const onPaymentPaid = useCallback(() => setPaymentPulse(true), []);
 
-  const fallbackFont = "'SF Pro Display', -apple-system, 'Segoe UI', system-ui, sans-serif";
-  const rootStyle = {
-    // Mira's azure overrides the tenant primary so the orb, buttons, links,
-    // progress and selected states all read as Mira.
-    ["--c-primary" as string]: MIRA_BLUE,
-    ["--c-primary-fg" as string]: "#ffffff",
-    ["--c-surface" as string]: c.surface,
-    ["--c-surface-muted" as string]: c.surfaceMuted,
-    ["--c-text" as string]: c.text,
-    ["--c-text-muted" as string]: c.textMuted,
-    ["--c-border" as string]: c.border,
-    ["--c-success" as string]: c.success,
-    ["--c-warning" as string]: c.warning,
-    ["--c-danger" as string]: c.danger,
-    ["--c-font-body" as string]: agent.theme.bodyFont ? `${agent.theme.bodyFont}, ${fallbackFont}` : agent.theme.fontFamily,
-    ["--c-font-heading" as string]: agent.theme.headingFont
-      ? `${agent.theme.headingFont}, ${agent.theme.bodyFont ?? ""}, ${fallbackFont}`
-      : undefined,
-  } as React.CSSProperties;
+  // MIRA 2.0 (PMO, 2 December 2026): one look for every service. The tenant's
+  // colours and fonts no longer reach the chat; its logo does (under the Mira
+  // lockup in the header). See lib/miraBrand.ts and app/mira.css.
+  const rootStyle = miraRootVars() as React.CSSProperties;
 
   const missing = caseState?.readiness.missing ?? [];
   // Internal bookkeeping keys (extraction provenance etc.) never render.
@@ -3279,26 +3296,73 @@ export function Experience({
   return (
     <div className={`dlg-root ${full ? "is-full" : ""} ${mobileCaseOpen ? "is-mobile-case" : ""}`} dir={dir} style={rootStyle}>
       <header className="dlg-header">
+        {/* MIRA 2.0 (PMO, 2 December 2026). The reference's header: one disc on
+            the left that opens a menu, the service's name in the middle with
+            the entity's mark under it (the Mira lockup until a service is
+            chosen), the person's control on the right. The row of chips that
+            lived here is the menu now. */}
+        <div className="dlg-menu" ref={menuRef}>
+          <button
+            className={`dlg-chip icon-only${menuOpen ? " is-open" : ""}`}
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label={t.menu}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            title={t.menu}
+          >
+            <List size={22} weight={iconWeight} />
+          </button>
+          {menuOpen ? (
+            <div className="dlg-profile-menu dlg-menu-list" role="menu">
+              {hasCase ? (
+                <button className="dlg-profile-item" role="menuitem" onClick={() => { setMenuOpen(false); setMobileCaseOpen(true); }}>
+                  <ListChecks size={18} weight={iconWeight} />
+                  <span>{t.caseTab}{pendingDocCount > 0 ? <em>{pendingDocCount}</em> : null}</span>
+                </button>
+              ) : null}
+              {agent.locales.length > 1 ? (
+                <button className="dlg-profile-item" role="menuitem" onClick={() => { setMenuOpen(false); setLocale(locale === "ar" ? "en" : "ar"); }}>
+                  <GlobeSimple size={18} weight={iconWeight} />
+                  <span>{t.language}</span>
+                </button>
+              ) : null}
+              <button
+                className="dlg-profile-item"
+                role="menuitem"
+                onClick={() => { setMenuOpen(false); resetChat(); }}
+                disabled={streaming || (messages.length === 0 && !caseState)}
+              >
+                <ArrowCounterClockwise size={18} weight={iconWeight} />
+                <span>{t.reset}</span>
+              </button>
+              {embedded && canExpand ? (
+                <button className="dlg-profile-item expand-toggle" role="menuitem" onClick={() => { setMenuOpen(false); toggleExpanded(); }}>
+                  {expanded ? <ArrowsInSimple size={18} weight={iconWeight} /> : <ArrowsOutSimple size={18} weight={iconWeight} />}
+                  <span>{expanded ? t.collapse : t.expand}</span>
+                </button>
+              ) : null}
+              {authenticated || dataEntries.length > 0 || caseState?.documents?.some((d) => d.status === "uploaded" || d.status === "accepted") ? (
+                <button className="dlg-profile-item is-withdraw" role="menuitem" onClick={() => { setMenuOpen(false); void withdrawPermission(); }} disabled={withdrawBusy}>
+                  <ShieldSlash size={18} weight={withdrawBusy ? "fill" : iconWeight} />
+                  <span>{t.withdraw}<em>{t.withdrawHint}</em></span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
         <div className="dlg-brand">
-          {/* Mira wordmark — the assistant's identity across every tenant (FB-1889).
-              The designer's mark since 13 October 2026: the Latin line of their
-              lockup, sparkles included, cut from the delivered PNG. The full
-              bilingual lockup is /mira-lockup.png for anywhere with the room to
-              show the Arabic name legibly; at a 26px header it would be 5px. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="dlg-header-logo" src="/mira-onlight.png" alt="Mira" width={257} height={112} decoding="async" />
+          {journeyTitle ? (
+            <h1 className="dlg-title">{journeyTitle}</h1>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="dlg-header-logo" src="/mira-lockup.svg" alt="Mira ميره" width={548} height={365} decoding="async" />
+          )}
+          {agent.theme.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="dlg-header-entity" src={agent.theme.logoUrl} alt={agent.theme.brandName || agent.name} decoding="async" />
+          ) : null}
         </div>
         <div className="dlg-actions">
-          {agent.locales.length > 1 ? (
-            <button
-              className="dlg-chip lang"
-              onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-              aria-label="Switch language"
-            >
-              <GlobeSimple size={24} weight={iconWeight} />
-              <span className="dlg-chip-tag">{locale === "ar" ? "EN" : "عربي"}</span>
-            </button>
-          ) : null}
           {/* Signed in, this signs them OUT — and it does so properly.
               It was a status indicator only, because a single tap used to flip
               the client back to guest while the server kept the verified session
@@ -3377,17 +3441,9 @@ export function Experience({
           {/* Withdraw permission in one step (pre-launch gate; FB-1737). Shown
               once there is a granted permission or collected data to pull back —
               revokes consent, stops everything, and reports what was erased. */}
-          {authenticated || dataEntries.length > 0 || caseState?.documents?.some((d) => d.status === "uploaded" || d.status === "accepted") ? (
-            <button
-              className="dlg-chip icon-only is-withdraw"
-              onClick={() => void withdrawPermission()}
-              disabled={withdrawBusy}
-              aria-label={t.withdraw}
-              title={t.withdrawHint}
-            >
-              <ShieldSlash size={24} weight={withdrawBusy ? "fill" : iconWeight} />
-            </button>
-          ) : null}
+          {/* The withdraw, start-over, expand and application controls moved
+              into the menu on the left (MIRA 2.0). Their notes stay below. */}
+          {false ? (
           <button
             className="dlg-chip icon-only"
             onClick={resetChat}
@@ -3416,26 +3472,6 @@ export function Experience({
                 they read as reload and lost the conversation. */}
             <ArrowCounterClockwise size={24} weight={iconWeight} />
           </button>
-          {embedded && canExpand ? (
-            <button
-              className="dlg-chip icon-only expand-toggle"
-              onClick={toggleExpanded}
-              aria-label={expanded ? t.collapse : t.expand}
-              title={expanded ? t.collapse : t.expand}
-            >
-              {expanded ? <ArrowsInSimple size={24} weight={iconWeight} /> : <ArrowsOutSimple size={24} weight={iconWeight} />}
-            </button>
-          ) : null}
-          {hasCase ? (
-            <button
-              className="dlg-chip dlg-mobile-toggle"
-              onClick={() => setMobileCaseOpen((v) => !v)}
-              aria-label={t.caseTab}
-              title={t.caseTab}
-            >
-              <ListChecks size={24} weight={iconWeight} />
-              {pendingDocCount > 0 ? <span className="count">{pendingDocCount}</span> : null}
-            </button>
           ) : null}
         </div>
       </header>
@@ -3497,9 +3533,9 @@ export function Experience({
                   and has room to be read. */}
             </div>
           ) : null}
+          <RailContext.Provider value={{ title: journeyTitle, step: journeySteps?.currentIndex, steps: journeySteps?.steps.length }}>
           <div className="dlg-messages" ref={scrollRef}>
             <div className="dlg-msg assistant">
-              <Orb size={25} />
               {/* Greeting gets onSelect so a ```buttons service list in it is
                   tappable (feedback FB-1434: structured options, not prose). */}
               <div className="dlg-bubble" dir="auto"><Markdown text={tr(agent.greeting, locale)} onSelect={messages.length === 0 && !streaming ? handleCardSelect : undefined} locale={locale} stackChoices={agent.stackedChoices} /></div>
@@ -3529,9 +3565,6 @@ export function Experience({
             ) : null}
             {messages.map((m, i) => (
               <div key={i} className={`dlg-msg ${m.role}`}>
-                {m.role === "assistant" ? (
-                  <Orb size={25} />
-                ) : null}
                 {/* EACH BUBBLE DECIDES ITS OWN DIRECTION.
                     The panel is right-to-left for an Arabic session, and an
                     English sentence rendered inside it has its trailing
@@ -3603,6 +3636,7 @@ export function Experience({
             ))}
             {masterSlug && !streaming && messages[messages.length - 1]?.opening && (agent.readyPrompts?.length ?? 0) > 0 ? readyBlock : null}
           </div>
+          </RailContext.Provider>
 
           {authReason ? (
             <div className="dlg-auth-banner">
@@ -3640,6 +3674,14 @@ export function Experience({
               </div>
             ) : null}
             <div className="dlg-input">
+              {/* The reference composer begins with a plus. Here it opens the
+                  application — the one thing a customer mid-journey reaches
+                  for — and is not shown before there is one. */}
+              {hasCase ? (
+                <button type="button" className="dlg-plus" onClick={() => setMobileCaseOpen(true)} aria-label={t.openCase} title={t.openCase}>
+                  <Plus size={20} weight="bold" />
+                </button>
+              ) : null}
               <textarea
                 ref={composerRef}
                 value={input}
@@ -3661,7 +3703,7 @@ export function Experience({
                   aria-label={voice.active ? t.voiceStop : t.voiceStart}
                   title={voice.active ? t.voiceOn : t.voiceStart}
                 >
-                  <Microphone size={18} weight={voice.active ? "fill" : iconWeight} />
+                  <Orb size={36} state={voice.speaking ? "speaking" : voice.listening ? "thinking" : "idle"} />
                 </button>
               ) : null}
               {streaming ? (
@@ -3759,7 +3801,7 @@ export function Experience({
               <>
                 {caseState!.reference ? (
                   <div className="dlg-reference">
-                    <CheckCircle size={20} weight="fill" color={c.success} />
+                    <CheckCircle size={20} weight="fill" color={MIRA.success} />
                     <span className="ref-label">{t.reference}</span>
                     {/* The number the customer can quote, when it is not the
                         same string the system of record is keyed by. EPGL's

@@ -71,11 +71,11 @@ export async function GET(req: NextRequest) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${t.head}</title><style>
 body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;
-font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f8fc;color:#0f172a}
-.card{background:#fff;border:1px solid #e1e8f0;border-radius:14px;padding:32px 36px;text-align:center;max-width:380px}
-h1{font-size:17px;margin:0 0 8px}p{margin:0;font-size:14px;color:#5B6478;line-height:1.6}
+font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;background:#f9f8f5;color:#071e2c}
+.card{background:#fff;border:0;border-radius:24px;padding:32px 36px;text-align:center;max-width:380px;box-shadow:0 2px 6px rgba(2,0,29,.06),0 14px 28px -10px rgba(20,40,60,.3)}
+h1{font-size:17px;margin:0 0 8px}p{margin:0;font-size:14px;color:#505b71;line-height:1.6}
 /* 16px: anything smaller is magnified by iOS the moment it is tapped. */
-a.done{display:none;margin-top:18px;padding:11px 20px;border-radius:10px;background:#0f172a;color:#fff;
+a.done{display:none;margin-top:18px;padding:11px 20px;border-radius:100px;background:#344456;color:#fff;
 text-decoration:none;font-size:16px;font-weight:600}
 </style></head><body><div class="card"><h1>${t.head}</h1><p id="msg">${t.body}</p>
 <a class="done" id="done" href="#">${t.close}</a></div>

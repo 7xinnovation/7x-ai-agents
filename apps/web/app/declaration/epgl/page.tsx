@@ -8,15 +8,15 @@
 export const metadata = { title: "EPGL Declaration & Undertaking" };
 
 const S: Record<string, React.CSSProperties> = {
-  page: { fontFamily: "-apple-system, 'Segoe UI', system-ui, sans-serif", background: "#f2f6fb", minHeight: "100vh", padding: "32px 16px", color: "#13132e" },
-  card: { maxWidth: 720, margin: "0 auto", background: "#fff", border: "1px solid #e1e8f0", borderRadius: 14, padding: "32px 36px" },
-  h1: { fontSize: 22, margin: "0 0 4px", color: "#0052a3" },
-  sub: { fontSize: 13, color: "#5B6478", margin: "0 0 24px" },
+  page: { fontFamily: "'IBM Plex Sans', -apple-system, 'Segoe UI', system-ui, sans-serif", background: "#f9f8f5", minHeight: "100vh", padding: "32px 16px", color: "#071e2c" },
+  card: { maxWidth: 720, margin: "0 auto", background: "#fff", border: "1px solid rgba(3,22,33,.08)", borderRadius: 24, padding: "32px 36px" },
+  h1: { fontSize: 22, margin: "0 0 4px", color: "#344456" },
+  sub: { fontSize: 13, color: "#505b71", margin: "0 0 24px" },
   h2: { fontSize: 16, margin: "24px 0 8px" },
   p: { fontSize: 14, lineHeight: 1.65, margin: "0 0 10px" },
   li: { fontSize: 14, lineHeight: 1.65, margin: "0 0 6px" },
   ar: { direction: "rtl" as const, textAlign: "right" as const },
-  hr: { border: "none", borderTop: "1px solid #e1e8f0", margin: "28px 0" },
+  hr: { border: "none", borderTop: "1px solid rgba(3,22,33,.08)", margin: "28px 0" },
 };
 
 export default function EpglDeclarationPage() {

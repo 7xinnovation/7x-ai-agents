@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./mira.css";
 
 export const metadata: Metadata = {
-  title: "Dialog Platform",
+  title: "Mira",
   description: "Multi-tenant conversational AI platform with embeddable agents and a realtime case builder.",
 };
 

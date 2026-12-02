@@ -131,7 +131,7 @@ function page(ok: boolean, lang: string) {
     ? ar ? "أغلق هذه الصفحة للعودة إلى المحادثة في التطبيق." : "Close this page to go back to the chat in the app."
     : ar ? "أغلق هذه الصفحة وحاول تسجيل الدخول مرة أخرى من المحادثة." : "Close this page and try signing in again from the chat.";
   const html = `<!doctype html><html lang="${ar ? "ar" : "en"}" dir="${ar ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#1b1f24;display:flex;min-height:100vh;align-items:center;justify-content:center}main{max-width:360px;padding:32px 24px;text-align:center}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:#4a5260;line-height:1.5}</style>
+<style>body{margin:0;font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f9f8f5;color:#071e2c;display:flex;min-height:100vh;align-items:center;justify-content:center}main{max-width:360px;padding:32px 24px;text-align:center}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:#505b71;line-height:1.5}</style>
 </head><body><main><h1>${title}</h1><p>${text}</p></main><script>try{window.close()}catch(e){}</script></body></html>`;
   return new NextResponse(html, { status: ok ? 200 : 400, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }

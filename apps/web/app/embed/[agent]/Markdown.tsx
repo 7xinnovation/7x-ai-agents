@@ -429,6 +429,168 @@ export function isPaymentUrl(raw: string): boolean {
  * It is sent as their own message, so it has to be in their own language — an
  * Arabic conversation showed an English sentence in the customer's own bubble.
  */
+/**
+ * MIRA 2.0 (PMO, 2 December 2026): THE JOURNEY CARD.
+ *
+ * The reference app shows each step of a service inside one card: the
+ * journey's name on a slate-to-sand gradient, a white card under it with the
+ * question and its options, and a dot per step along the bottom. Here the
+ * conversation still asks one thing at a time, so each block that presents a
+ * choice or takes a payment is wrapped in that card; the name and the dots
+ * come from the journey the conversation is in (RailContext, set by the
+ * Experience around its messages).
+ */
+export const RailContext = React.createContext<{ title: string; step?: number; steps?: number }>({ title: "" });
+
+export function Rail({ children, title: own }: { children: React.ReactNode; title?: string }) {
+  const rail = React.useContext(RailContext);
+  const title = own ?? rail.title;
+  const dots = rail.steps && rail.steps > 1 ? rail.steps : 0;
+  return (
+    <div className={`dlg-rail${title ? "" : " is-plain"}`}>
+      {title ? <div className="dlg-rail-head">{title}</div> : null}
+      <div className="dlg-rail-body">{children}</div>
+      {dots ? (
+        <div className="dlg-rail-dots" aria-hidden="true">
+          {Array.from({ length: dots }, (_, i) => (
+            <span key={i} className={i === (rail.step ?? 0) ? "is-now" : i < (rail.step ?? 0) ? "is-done" : ""} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A block that belongs inside the journey card. Markdown marks each one with
+ * this and, once the message is built, folds every run of them into ONE card —
+ * the summary, the switches and the payment of a step are one card in the
+ * reference, not three stacked heads.
+ */
+export function RailItem({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}
+export function foldRails(nodes: React.ReactNode[]): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let run: React.ReactNode[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    out.push(<Rail key={`rail-${out.length}`}>{run}</Rail>);
+    run = [];
+  };
+  for (const n of nodes) {
+    if (React.isValidElement(n) && n.type === RailItem) run.push(n);
+    else {
+      flush();
+      out.push(n);
+    }
+  }
+  flush();
+  return out;
+}
+
+/**
+ * SLIDE TO PAY — the reference's payment control: a sage track, a knob the
+ * customer drags to the end, the payment method's name in the middle, "Slide
+ * to pay" under it; once paid, the track stays filled with a tick.
+ *
+ * The knob is a real button: Enter or Space pays too, for a keyboard or a
+ * switch. The drag uses pointer capture so a thumb that drifts off the track
+ * still counts. A slide that stops short springs back.
+ */
+export function SlideToPay({
+  method,
+  onPay,
+  state,
+  disabled,
+  locale,
+}: {
+  method: React.ReactNode;
+  onPay: () => void;
+  state: "ready" | "busy" | "done";
+  disabled?: boolean;
+  locale?: string;
+}) {
+  const ar = locale === "ar";
+  const track = React.useRef<HTMLDivElement | null>(null);
+  const [x, setX] = React.useState(0);
+  const [drag, setDrag] = React.useState(false);
+  const start = React.useRef<{ px: number; max: number; dir: 1 | -1 } | null>(null);
+  const done = state === "done";
+  const can = !disabled && state === "ready";
+  const max = () => {
+    const el = track.current;
+    if (!el) return 0;
+    return el.clientWidth - 48 - 8;
+  };
+  const dirOf = () => (track.current && getComputedStyle(track.current).direction === "rtl" ? -1 : 1) as 1 | -1;
+  const down = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!can) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    start.current = { px: e.clientX, max: max(), dir: dirOf() };
+    setDrag(true);
+  };
+  const move = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!start.current) return;
+    const d = (e.clientX - start.current.px) * start.current.dir;
+    setX(Math.max(0, Math.min(start.current.max, d)));
+  };
+  const up = () => {
+    if (!start.current) return;
+    const { max: m } = start.current;
+    start.current = null;
+    setDrag(false);
+    if (m > 0 && x >= m * 0.82) {
+      setX(m);
+      onPay();
+    } else {
+      setX(0);
+    }
+  };
+  // The track fills to the end once the payment is through, or while it is
+  // being taken, so the control never offers a second slide.
+  const fill = done || state === "busy" ? 1 : track.current ? x / Math.max(1, max()) : 0;
+  const sign = dirOf();
+  return (
+    <div className="dlg-slide-wrap">
+      <div
+        ref={track}
+        className={`dlg-slide${drag ? " is-dragging" : ""}${done ? " is-done" : ""}${state === "busy" ? " is-busy" : ""}${!can ? " is-off" : ""}`}
+        style={{ ["--fill" as string]: fill }}
+      >
+        <span className="dlg-slide-label">{method}</span>
+        <button
+          type="button"
+          className="dlg-slide-knob"
+          style={{ transform: `translateX(${(done || state === "busy" ? max() : x) * sign}px)` }}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onKeyDown={(e) => {
+            if (!can) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onPay();
+            }
+          }}
+          disabled={!can && !done}
+          aria-label={done ? (ar ? "تم الدفع" : "Paid") : ar ? "اسحب للدفع" : "Slide to pay"}
+        >
+          {done ? (
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="none" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          ) : state === "busy" ? (
+            <span className="dlg-tool-spinner" />
+          ) : (
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" className="dlg-slide-arrow"><path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          )}
+        </button>
+      </div>
+      <div className="dlg-slide-hint">{done ? (ar ? "تم الدفع ✓" : "Paid ✓") : state === "busy" ? (ar ? "جارٍ الدفع…" : "Taking your payment…") : ar ? "اسحب للدفع" : "Slide to pay"}</div>
+    </div>
+  );
+}
+
 const PAID_BACK: Record<string, string> = {
   en: "I have completed the payment on the Emirates Post page. Please verify it and confirm my booking.",
   ar: "لقد أتممت الدفع على صفحة بريد الإمارات. يُرجى التحقق منه وتأكيد الحجز.",
@@ -590,23 +752,32 @@ function ChatPay({
     }
   };
   const p = PAY_STR[locale === "ar" ? "ar" : "en"];
+  // MIRA 2.0: the reference's payment card — what is being paid, the amount
+  // large, and a slide to pay. The slide opens the gateway's page exactly as
+  // the button did; the page it opens is the one the gateway issued.
+  const method = /noqodi|uae ?pay/i.test(url) || /noqodi|uae ?pay/i.test(label ?? "") ? "UAE Pay" : p.secure;
   return (
-    <div className="dlg-paycard ready">
-      <div className="dlg-paycard-head">
-        <span className="dlg-paycard-icon">
-          <LockSimple size={15} weight="fill" />
-        </span>
-        <span className="dlg-paycard-title">{label || p.secure}</span>
-        {amount ? <span className="dlg-paycard-amount">{amount}</span> : null}
+    <>
+      <div className="dlg-paycard ready">
+        <div className="dlg-paycard-head">
+          <span className="dlg-paycard-icon">
+            <LockSimple size={15} weight="fill" />
+          </span>
+          <span className="dlg-paycard-title">{label || p.secure}</span>
+          {amount ? <span className="dlg-paycard-amount">{amount}</span> : null}
+        </div>
+        <div className="dlg-paycard-body">
+          <SlideToPay method={method} onPay={open} state={returned || opened ? "busy" : "ready"} locale={locale} />
+          {opened && !returned ? (
+            <>
+              <div className="dlg-paycard-note">{p.inWindow}</div>
+              <button className="dlg-paybtn ghost" onClick={open}>{p.reopen}</button>
+            </>
+          ) : null}
+          {!opened && !returned && everOpened ? <div className="dlg-paycard-note">{p.closed}</div> : null}
+        </div>
       </div>
-      <div className="dlg-paycard-body">
-        <button className="dlg-paybtn" onClick={open} disabled={returned}>
-          {returned ? p.checking : opened ? p.reopen : everOpened ? p.again : p.pay}
-        </button>
-        {opened && !returned ? <div className="dlg-paycard-note">{p.inWindow}</div> : null}
-        {!opened && !returned && everOpened ? <div className="dlg-paycard-note">{p.closed}</div> : null}
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -1301,7 +1472,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
           try { return new URL(u).origin !== window.location.origin; } catch { return false; }
         };
         if (purl && external(purl) && isPaymentUrl(purl))
-          nodes.push(<ChatPay key={k++} url={purl} amount={get("amount")} label={get("label")} onSelect={onSelect} locale={lang} />);
+          nodes.push(<RailItem key={k++}><ChatPay url={purl} amount={get("amount")} label={get("label")} onSelect={onSelect} locale={lang} /></RailItem>);
         continue;
       }
       if (isLocate) {
@@ -1400,7 +1571,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
           tSelect === "any" ||
           (tSelect !== "all" && tVariant === "checkbox" && tCheckKeys.size === 0 && tItems.length >= 3 &&
             !tItems.some((it) => /\]\(|agree|accept|acknowledg|confirm|declar|undertak|I have read|أوافق|أقر|أتعهد/i.test(it.label)));
-        if (onSelect && tItems.length) nodes.push(<ChatToggles key={k++} items={tItems} title={tTitle} confirmLabels={tConfirms.length ? tConfirms : ["Confirm"]} variant={tVariant} defaultOn={tDefaultOn} onSelect={onSelect} pickAny={tPickAny} />);
+        if (onSelect && tItems.length) nodes.push(<RailItem key={k++}><ChatToggles items={tItems} title={tTitle} confirmLabels={tConfirms.length ? tConfirms : ["Confirm"]} variant={tVariant} defaultOn={tDefaultOn} onSelect={onSelect} pickAny={tPickAny} /></RailItem>);
         continue;
       }
       if (isSummary) {
@@ -1419,7 +1590,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
             sTotal = split ? { label: split[1]!.trim(), value: split[2]!.trim() } : { label: lang === "ar" ? "الإجمالي" : "Total", value: t };
           } else if (row) sRows.push({ label: row[1]!.trim(), value: row[2]!.trim() });
         }
-        if (sRows.length || sTotal) nodes.push(<ChatSummary key={k++} title={sTitle} rows={sRows} total={sTotal} />);
+        if (sRows.length || sTotal) nodes.push(<RailItem key={k++}><ChatSummary title={sTitle} rows={sRows} total={sTotal} /></RailItem>);
         continue;
       }
       if (isMap) {
@@ -1445,12 +1616,13 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
         // being a wall to scroll past. Ten box numbers still read well as cards;
         // twenty-one branches do not.
         if (cards.length > 12 && onSelect) {
-          nodes.push(<ChatCardSelect key={k++} cards={cards} locale={lang} onSelect={onSelect} />);
+          nodes.push(<RailItem key={k++}><ChatCardSelect cards={cards} locale={lang} onSelect={onSelect} /></RailItem>);
           continue;
         }
         if (cards.length) {
           nodes.push(
-            <div className="dlg-cards" key={k++}>
+            <RailItem key={k++}>
+            <div className="dlg-cards">
               {cards.map((c, ci) => {
                 const selected = !!c.badge && /^\s*selected\s*$/i.test(c.badge);
                 // A tappable card sends its title as the customer's choice, so the
@@ -1510,6 +1682,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
                 );
               })}
             </div>
+            </RailItem>
           );
         }
       } else {
@@ -1624,5 +1797,5 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
       );
     }
   }
-  return <>{nodes}</>;
+  return <>{foldRails(nodes)}</>;
 }
