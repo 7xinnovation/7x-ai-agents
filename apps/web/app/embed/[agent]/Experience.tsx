@@ -20,6 +20,7 @@ import {
   ArrowRight,
   List,
   Plus,
+  Spinner,
   UploadSimple,
   ArrowClockwise,
   LockSimple,
@@ -180,6 +181,7 @@ export const STR = {
     caseTab: "Your application",
     menu: "Menu",
     today: "Today",
+    thinking: "Thinking…",
     language: "العربية",
     openCase: "Open your application",
     backToChat: "Back to chat",
@@ -258,6 +260,7 @@ export const STR = {
     caseTab: "طلبك",
     menu: "القائمة",
     today: "اليوم",
+    thinking: "أفكّر…",
     language: "English",
     openCase: "افتح طلبك",
     backToChat: "العودة للمحادثة",
@@ -3361,7 +3364,9 @@ export function Experience({
             // eslint-disable-next-line @next/next/no-img-element
             <img className="dlg-header-logo" src="/mira-lockup.svg" alt="Mira ميره" width={548} height={365} decoding="async" />
           )}
-          {entity ? (
+          {/* The entity's mark appears with the service's name; the lockup
+              stands alone until then, as the reference app's home does. */}
+          {journeyTitle && entity ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img className="dlg-header-entity" src={entity.src} alt={entity.alt} decoding="async" />
           ) : null}
@@ -3544,7 +3549,7 @@ export function Experience({
             <div className="dlg-msg assistant">
               {/* Greeting gets onSelect so a ```buttons service list in it is
                   tappable (feedback FB-1434: structured options, not prose). */}
-              <div className="dlg-bubble" dir="auto"><Markdown text={tr(agent.greeting, locale)} onSelect={messages.length === 0 && !streaming ? handleCardSelect : undefined} locale={locale} stackChoices={agent.stackedChoices} /></div>
+              <div className="dlg-bubble" dir="auto"><Markdown text={tr(agent.greeting, locale)} onSelect={handleCardSelect} locale={locale} stackChoices={agent.stackedChoices} chosen={messages[0]?.role === "user" ? messages[0].content : undefined} /></div>
             </div>
             {/* A master agent's greeting is the front door, not a service: the
                 ready prompts belong to a service (NXN's "Renew in two steps"),
@@ -3588,7 +3593,7 @@ export function Experience({
                   ) : null}
                   {m.content ? (
                     m.role === "assistant" ? (
-                      <TypewriterMarkdown text={displayContent(i, m)} animate={streaming && i === messages.length - 1} onSelect={handleCardSelect} uploadCtx={{ ...uploadCtx, ownerIndex: uploadOwner, messageIndex: i }} locale={locale} stackChoices={agent.stackedChoices} />
+                      <TypewriterMarkdown text={displayContent(i, m)} animate={streaming && i === messages.length - 1} onSelect={handleCardSelect} uploadCtx={{ ...uploadCtx, ownerIndex: uploadOwner, messageIndex: i }} locale={locale} stackChoices={agent.stackedChoices} chosen={messages[i + 1]?.role === "user" ? messages[i + 1]!.content : undefined} />
                     ) : (
                       displayContent(i, m)
                     )
@@ -3606,9 +3611,8 @@ export function Experience({
                         </span>
                       ) : !m.content ? (
                         <span className="dlg-typing">
-                          <span />
-                          <span />
-                          <span />
+                          <Spinner size={18} weight="bold" />
+                          {t.thinking}
                         </span>
                       ) : null
                     : null}

@@ -348,9 +348,13 @@ function ChatUpload({ dkey, ctx }: { dkey: string; ctx: UploadCtx }) {
 const DECLINES =
   /^\s*(no\b|not now|nope|cancel|don'?t|do not|skip|maybe later|nothing|neither|لا(?!\p{L})|ليس الآن|إلغاء|الغاء|تخطي|لاحقا)/iu;
 
-function ChatButtons({ labels, onSelect, stacked }: { labels: string[]; onSelect: (text: string) => void; stacked?: boolean }) {
+function ChatButtons({ labels, onSelect, stacked, chosen }: { labels: string[]; onSelect: (text: string) => void; stacked?: boolean; chosen?: string }) {
   if (!labels.length) return null;
   const asPair = Boolean(stacked) && labels.length === 2 && DECLINES.test(labels[1] ?? "");
+  // MIRA 2.0: the row the customer chose stays slate with a check, the others
+  // fade — the reference's rows after a choice. `chosen` is what they said next.
+  const norm = (s: string) => s.trim().toLowerCase();
+  const picked = chosen ? labels.findIndex((l) => norm(l) === norm(chosen)) : -1;
   /**
    * A LIST OF EQUALS HAS NO RECOMMENDED ANSWER.
    *
@@ -366,10 +370,22 @@ function ChatButtons({ labels, onSelect, stacked }: { labels: string[]; onSelect
    */
   const hasPrimary = labels.length === 2;
   return (
-    <div className={`dlg-chat-buttons${asPair ? " is-pair" : ""}`}>
+    <div className={`dlg-chat-buttons${asPair ? " is-pair" : ""}${picked >= 0 ? " has-pick" : ""}`}>
       {labels.map((l, i) => (
-        <button key={i} type="button" className={`dlg-chat-btn${hasPrimary && i === 0 ? " primary" : ""}`} onClick={() => onSelect(l)}>
-          {l}
+        <button
+          key={i}
+          type="button"
+          className={`dlg-chat-btn${hasPrimary && i === 0 ? " primary" : ""}${picked === i ? " is-on" : picked >= 0 ? " is-off" : ""}`}
+          onClick={() => onSelect(l)}
+          disabled={picked >= 0}
+          aria-pressed={picked === i ? true : undefined}
+        >
+          <span className="dlg-chat-btn-text">{l}</span>
+          {picked === i ? (
+            <span className="dlg-chat-btn-check" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </span>
+          ) : null}
         </button>
       ))}
     </div>
@@ -591,6 +607,17 @@ export function SlideToPay({
   );
 }
 
+/** "Pay AED 695.00 with Card" → "Pay with Card": the number is shown once, large. */
+export function stripAmount(label: string | undefined, amount: string | undefined): string {
+  if (!label) return "";
+  if (!amount) return label;
+  const num = amount.replace(/[^\d.,]/g, "");
+  if (!num) return label;
+  const esc = num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`\\s*(?:AED|د\\.إ)?\\s*${esc}\\s*(?:درهم(?:\\s*إماراتي(?:اً)?)?|AED)?\\s*`, "i");
+  return label.replace(re, " ").replace(/\s{2,}/g, " ").trim();
+}
+
 const PAID_BACK: Record<string, string> = {
   en: "I have completed the payment on the Emirates Post page. Please verify it and confirm my booking.",
   ar: "لقد أتممت الدفع على صفحة بريد الإمارات. يُرجى التحقق منه وتأكيد الحجز.",
@@ -757,6 +784,9 @@ function ChatPay({
   // the button did; the page it opens is the one the gateway issued.
   // UAE Pay shows its own mark on the slide, as the template does; a card
   // payment says what it is in words.
+  // The amount is said once, large. A label that repeats it ("Pay AED 695.00
+  // with Card") is read without the number: "Pay with Card".
+  const title = stripAmount(label, amount) || p.secure;
   const method = /noqodi|uae ?pay/i.test(url) || /noqodi|uae ?pay/i.test(label ?? "")
     ? // eslint-disable-next-line @next/next/no-img-element
       <img className="dlg-slide-logo" src="/uaepay-logo.svg" alt="UAE Pay" />
@@ -768,7 +798,7 @@ function ChatPay({
           <span className="dlg-paycard-icon">
             <LockSimple size={15} weight="fill" />
           </span>
-          <span className="dlg-paycard-title">{label || p.secure}</span>
+          <span className="dlg-paycard-title">{title}</span>
           {amount ? <span className="dlg-paycard-amount">{amount}</span> : null}
         </div>
         <div className="dlg-paycard-body">
@@ -1278,7 +1308,7 @@ function applyCardKey(card: OptionCard, key: string, value: string) {
  * after a tool round) so it never lags far behind. When `animate` is false
  * (completed / resumed messages) it renders in full immediately.
  */
-export function TypewriterMarkdown({ text, animate, onSelect, uploadCtx, locale, stackChoices }: { text: string; animate: boolean; onSelect?: (text: string) => void; uploadCtx?: UploadCtx; locale?: string; stackChoices?: boolean }) {
+export function TypewriterMarkdown({ text, animate, onSelect, uploadCtx, locale, stackChoices, chosen }: { text: string; animate: boolean; onSelect?: (text: string) => void; uploadCtx?: UploadCtx; locale?: string; stackChoices?: boolean; chosen?: string }) {
   const [shown, setShown] = React.useState(animate ? 0 : text.length);
   const shownRef = React.useRef(shown);
   const textRef = React.useRef(text);
@@ -1322,7 +1352,7 @@ export function TypewriterMarkdown({ text, animate, onSelect, uploadCtx, locale,
   }, [animate, text]);
 
   // Cards/uploads are interactive only once the reply has fully rendered.
-  return <Markdown text={animate ? text.slice(0, Math.floor(shown)) : text} onSelect={animate ? undefined : onSelect} uploadCtx={animate ? undefined : uploadCtx} locale={locale} stackChoices={stackChoices} />;
+  return <Markdown text={animate ? text.slice(0, Math.floor(shown)) : text} onSelect={animate ? undefined : onSelect} uploadCtx={animate ? undefined : uploadCtx} locale={locale} stackChoices={stackChoices} chosen={chosen} />;
 }
 
 /**
@@ -1378,7 +1408,7 @@ export function openFencesOnTheirOwnLine(lines: string[]): string[] {
   return out;
 }
 
-export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { text: string; onSelect?: (text: string) => void; uploadCtx?: UploadCtx; locale?: string; stackChoices?: boolean }) {
+export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chosen }: { text: string; onSelect?: (text: string) => void; uploadCtx?: UploadCtx; locale?: string; stackChoices?: boolean; chosen?: string }) {
   const lang: Locale = locale === "ar" ? "ar" : locale === "en" ? "en" : uploadCtx?.locale ?? "en";
   const lines = openFencesOnTheirOwnLine(text.split("\n"));
   const nodes: React.ReactNode[] = [];
@@ -1545,7 +1575,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
           );
           continue;
         }
-        if (onSelect && labels.length) nodes.push(<ChatButtons key={k++} labels={labels} onSelect={onSelect} stacked={stackChoices} />);
+        if (onSelect && labels.length) nodes.push(<ChatButtons key={k++} labels={labels} onSelect={onSelect} stacked={stackChoices} chosen={chosen} />);
         continue;
       }
       if (isToggles) {
@@ -1802,5 +1832,17 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices }: { 
       );
     }
   }
-  return <>{foldRails(nodes)}</>;
+  // MIRA 2.0: a set of choices that ends a message sits UNDER the bubble, as
+  // the reference's rows do, not inside it. The words keep the bubble.
+  const folded = foldRails(nodes);
+  const last = folded[folded.length - 1];
+  if (folded.length > 1 && React.isValidElement(last) && last.type === ChatButtons) {
+    return (
+      <>
+        <div className="dlg-bubble-body">{folded.slice(0, -1)}</div>
+        <div className="dlg-choices">{last}</div>
+      </>
+    );
+  }
+  return <>{folded}</>;
 }

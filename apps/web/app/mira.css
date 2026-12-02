@@ -1973,3 +1973,329 @@
     height: 24px;
   }
 }
+
+/* =========================================================================
+   The video, frame by frame (2 December, late): the lockup alone until a
+   service is chosen, then its name over a small mark; choices as mist rows
+   under the bubble, the chosen one slate with a check, the others faded;
+   "Thinking…" with a spinner; the status line with its gold dot.
+   ========================================================================= */
+.dlg-header-entity,
+.dlg-brand .dlg-title + .dlg-header-entity {
+  height: 24px;
+  max-width: 160px;
+  margin-top: 3px;
+}
+@media (max-width: 599px) {
+  .dlg-header-entity,
+  .dlg-brand .dlg-title + .dlg-header-entity {
+    height: 22px;
+  }
+}
+
+/* A message that ends in choices: the words keep the bubble, the rows sit
+   under it on the page. */
+.dlg-msg.assistant .dlg-bubble:has(> .dlg-bubble-body) {
+  background: transparent;
+  padding: 0;
+  gap: 0;
+}
+.dlg-bubble-body {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px 9px;
+  border-radius: 18px;
+  background: var(--mira-mist);
+}
+.dlg-bubble:has(> .dlg-bubble-body) > .dlg-msg-time {
+  order: 1;
+  align-self: stretch;
+  margin: 0;
+  padding: 0 16px 9px;
+  border-radius: 0 0 18px 18px;
+  background: var(--mira-mist);
+  text-align: end;
+}
+.dlg-bubble:has(> .dlg-msg-time) > .dlg-bubble-body {
+  border-radius: 18px 18px 0 0;
+  padding-bottom: 2px;
+}
+.dlg-choices {
+  order: 2;
+  margin-top: 8px;
+}
+.dlg-choices .dlg-chat-buttons {
+  margin: 0;
+}
+.dlg-choices .dlg-chat-btn {
+  padding: 14px 44px 14px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--mira-mist);
+  box-shadow: none;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: background 0.2s, color 0.2s, opacity 0.2s;
+}
+[dir="rtl"] .dlg-choices .dlg-chat-btn {
+  padding: 14px 16px 14px 44px;
+}
+.dlg-choices .dlg-chat-btn::after {
+  inset-inline-end: 16px;
+}
+.dlg-choices .dlg-chat-btn:hover:not(:disabled) {
+  background: #cfdbe4;
+}
+.dlg-choices .dlg-chat-btn.primary {
+  background: var(--mira-mist);
+  color: var(--mira-ink);
+}
+.dlg-chat-btn.is-on,
+.dlg-choices .dlg-chat-btn.is-on,
+.dlg-choices .dlg-chat-btn.is-on:hover {
+  background: var(--mira-slate);
+  color: #fff;
+  opacity: 1;
+}
+.dlg-chat-btn.is-on::after {
+  display: none;
+}
+.dlg-chat-btn-check {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 12px;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--mira-slate);
+  display: grid;
+  place-items: center;
+}
+.dlg-chat-btn.is-off {
+  opacity: 0.45;
+}
+.dlg-chat-btn:disabled {
+  cursor: default;
+}
+.dlg-chat-btn.is-off:disabled:hover {
+  background: var(--mira-mist);
+}
+.dlg-chat-btn-text {
+  display: block;
+  min-width: 0;
+}
+
+/* "Thinking…": a spinner and a word, on the page, no bubble. */
+.dlg-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  font-size: 15px;
+  color: #6b747d;
+}
+.dlg-typing svg {
+  animation: dlg-spin 1.1s linear infinite;
+  color: #8b96a3;
+}
+.dlg-msg.assistant .dlg-bubble:has(> .dlg-typing) {
+  background: transparent;
+  padding: 4px 2px;
+}
+.dlg-msg.assistant .dlg-bubble:has(> .dlg-typing) .dlg-msg-time {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dlg-typing svg {
+    animation: none;
+  }
+}
+
+/* The status line: the gold dot, 13px, 600. */
+.dlg-tool-status {
+  font-size: 13px;
+}
+.dlg-tool-spinner {
+  width: 10px;
+  height: 10px;
+  background: #c9a56a;
+}
+
+/* =========================================================================
+   Motion, from the template: every block rises in over half a second on
+   its easing, rows one after another, a press on every tap, the knob
+   nudging while the slide is live, the title crossfading when a service
+   begins. Nothing moves under reduced motion (globals.css collapses it).
+   ========================================================================= */
+@keyframes mira-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
+@keyframes mira-fade {
+  from { opacity: 0; }
+}
+@keyframes mira-nudge {
+  0%, 70%, 100% { margin-inline-start: 0; }
+  80% { margin-inline-start: 9px; }
+}
+@keyframes mira-pop {
+  from { opacity: 0; transform: scale(0.6); }
+}
+.dlg-msg,
+.dlg-rail,
+.dlg-day,
+.dlg-starters,
+.dlg-starter {
+  animation: mira-in 0.5s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.dlg-choices .dlg-chat-btn,
+.dlg-rail .dlg-card-opt {
+  animation: mira-in 0.45s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.dlg-choices .dlg-chat-btn:nth-child(2),
+.dlg-rail .dlg-card-opt:nth-child(2) { animation-delay: 0.06s; }
+.dlg-choices .dlg-chat-btn:nth-child(3),
+.dlg-rail .dlg-card-opt:nth-child(3) { animation-delay: 0.12s; }
+.dlg-choices .dlg-chat-btn:nth-child(4),
+.dlg-rail .dlg-card-opt:nth-child(4) { animation-delay: 0.18s; }
+.dlg-choices .dlg-chat-btn:nth-child(n + 5),
+.dlg-rail .dlg-card-opt:nth-child(n + 5) { animation-delay: 0.24s; }
+.dlg-typing,
+.dlg-tool-status {
+  animation: mira-fade 0.35s ease both;
+}
+/* The title and the mark crossfade when a service begins. */
+.dlg-title,
+.dlg-header-entity,
+.dlg-header-logo {
+  animation: mira-fade 0.4s ease both;
+}
+/* The menu and the profile menu open with a small rise. */
+.dlg-profile-menu {
+  animation: mira-in 0.22s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* The send arrow pops in with the first character. */
+.dlg-send:not(:disabled) {
+  animation: mira-pop 0.22s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+/* A press on everything tapped, the template's .tap. */
+.dlg-choices .dlg-chat-btn:not(:disabled),
+.dlg-card-opt.is-tappable,
+.dlg-starter,
+.dlg-chip,
+.dlg-paybtn,
+.dlg-toggles-confirm,
+.dlg-profile-item,
+.dlg-plus,
+.dlg-send,
+.dlg-mic {
+  transition: transform 0.12s ease, background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+.dlg-root :where(.dlg-choices .dlg-chat-btn:not(:disabled), .dlg-card-opt.is-tappable, .dlg-starter, .dlg-chip, .dlg-paybtn, .dlg-toggles-confirm, .dlg-plus, .dlg-send, .dlg-mic):active {
+  transform: scale(0.97);
+}
+/* The knob nudges while the slide is waiting for a thumb. */
+.dlg-slide:not(.is-dragging):not(.is-done):not(.is-busy):not(.is-off) .dlg-slide-knob {
+  animation: mira-nudge 2.2s ease-in-out infinite;
+}
+/* The chosen row settles into slate; the others fade. */
+.dlg-chat-btn.is-on,
+.dlg-chat-btn.is-off {
+  transition: background-color 0.25s ease, color 0.25s ease, opacity 0.3s ease;
+}
+.dlg-chat-btn-check {
+  animation: mira-pop 0.3s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+/* The card's dots move with the step. */
+.dlg-rail-dots span {
+  transition: background-color 0.3s ease;
+}
+/* The sheet slides up. */
+.dlg-root.is-mobile-case .dlg-case-inner {
+  animation: mira-in 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* ---- Last measurements from the template's bubbles ---- */
+.dlg-bubble,
+.dlg-bubble-body {
+  padding: 10px 14px 8px;
+}
+.dlg-bubble:has(> .dlg-msg-time) > .dlg-bubble-body {
+  padding-bottom: 2px;
+}
+.dlg-bubble:has(> .dlg-bubble-body) > .dlg-msg-time {
+  padding: 0 14px 8px;
+}
+/* The person's bubble carries the template's 4px mist halo. */
+.dlg-msg.user .dlg-bubble {
+  box-shadow: 0 0 0 4px rgba(221, 229, 236, 0.75), 0 4px 14px rgba(52, 68, 86, 0.08);
+}
+.dlg-msg-time,
+.dlg-msg.user .dlg-msg-time,
+.dlg-msg.assistant .dlg-msg-time {
+  margin-top: 4px;
+}
+
+/* The time joins the words with no seam. */
+.dlg-bubble:has(> .dlg-bubble-body) > .dlg-msg-time {
+  margin-top: 0;
+}
+
+/* An amount is one token: it never breaks across lines, it always reads
+   left to right (Arabic included), and it shrinks before it wraps. */
+.dlg-paycard-amount,
+.dlg-summary-total .dlg-summary-v,
+.dlg-rail .dlg-summary-total .dlg-summary-v,
+.dlg-card-opt-price {
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+}
+.dlg-paycard-amount,
+.dlg-summary-total .dlg-summary-v,
+.dlg-rail .dlg-summary-total .dlg-summary-v {
+  font-size: clamp(22px, 9cqi, 32px);
+}
+.dlg-summary-total {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.dlg-summary-total .dlg-summary-k {
+  flex: 1 1 auto;
+}
+.dlg-summary-total .dlg-summary-v,
+.dlg-rail .dlg-summary-total .dlg-summary-v {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  text-align: end;
+}
+[dir="rtl"] .dlg-summary-total .dlg-summary-v {
+  text-align: start;
+}
+.dlg-paycard,
+.dlg-summary {
+  container-type: inline-size;
+}
+.dlg-paycard-head {
+  direction: inherit;
+}
+/* Pay with Card / UAE Pay: the words in their own language, the lock first
+   in the reading direction. */
+.dlg-paycard-title {
+  text-align: start;
+}
+
+/* One amount per card. When the review's total sits above the payment in the
+   same card, the payment shows no number of its own: the total is the number. */
+.dlg-rail-body:has(.dlg-summary-total) .dlg-paycard-amount {
+  display: none;
+}
+.dlg-rail-body:has(.dlg-summary-total) .dlg-paycard-head {
+  margin-top: 2px;
+}
