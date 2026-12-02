@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "preview": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts AishaDemo out/aisha-demo.mp4"
+    "render": "remotion render src/index.ts AishaDemo out/aisha-demo.mp4",
+    "render:mira-ar": "remotion render src/index.ts MiraReelAr out/mira-ar.mp4"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.525",
