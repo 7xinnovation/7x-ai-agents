@@ -3379,10 +3379,11 @@ export async function buildApiTools(
       // What the conversation already holds fills the gaps before anything is
       // refused — see renewalSubscriber on the options.
       let kycFilled: string[] = [];
-      if (opts.renewalSubscriber && (!asStr(kyc.firstName) || !asStr(kyc.lastName) || !asStr(kyc.email) || !asStr(kyc.mobileNumber))) {
+      const blankOrMasked = (v: unknown) => !asStr(v) || asStr(v).includes("*");
+      if (opts.renewalSubscriber && (blankOrMasked(kyc.firstName) || blankOrMasked(kyc.lastName) || blankOrMasked(kyc.email) || blankOrMasked(kyc.mobileNumber))) {
         const known = opts.renewalSubscriber();
         const fill = (k: string, v: string | undefined) => {
-          if (!asStr(kyc[k]) && v && v.trim()) {
+          if (blankOrMasked(kyc[k]) && v && v.trim() && !v.includes("*")) {
             kyc[k] = v.trim();
             kycFilled.push(k);
           }
@@ -3402,10 +3403,13 @@ export async function buildApiTools(
           }).catch(() => {});
         }
       }
-      const first = asStr(kyc.firstName);
-      const last = asStr(kyc.lastName);
-      const email = asStr(kyc.email);
-      const mobile = asStr(kyc.mobileNumber);
+      // A masked value ("M*******", "m***@g***") is the box holder's, copied from
+      // the details — not a subscriber Emirates Post can bill (3 Dec 2026).
+      const unmasked = (v: unknown) => { const t = asStr(v); return t.includes("*") ? "" : t; };
+      const first = unmasked(kyc.firstName);
+      const last = unmasked(kyc.lastName);
+      const email = unmasked(kyc.email);
+      const mobile = unmasked(kyc.mobileNumber);
       if (!first || !last || !email || !mobile) {
         const missing = [!first && "first name", !last && "last name", !mobile && "mobile number", !email && "email address"].filter(Boolean) as string[];
         const needsCapacity = !asStr(body.renewedBy) && !asStr(kyc.renewalUserCapacity);

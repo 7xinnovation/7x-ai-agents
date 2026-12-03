@@ -55,7 +55,7 @@ console.log("\nThe fixed steps, answered without the model");
   const step = (message: string, authenticated: boolean, data: Record<string, unknown> = {}, autoRenew = ((m) => (m ? /yes/i.test(m[1]!) : undefined))(message.match(/(?:auto-?renew|automatically|تلقائي)[^:.]*:\s*(Yes|No)\b/i))) =>
     renewalFixedStep({ message, authenticated, data, locale: /[\u0600-\u06FF]/.test(message) ? "ar" : "en", confirmed: /with card\.?$|بالبطاقة\.?$/i.test(message), autoRenew, method: null, now: new Date("2026-12-03T10:00:00Z") });
   const g1 = step(confirmOn, false);
-  check("guest, auto-renewal ON: sign in or carry on, Terms tick kept, nothing else", g1?.step === "guest_auto_renew_offer" && /```buttons\n- Sign in\n- Continue without auto-renewal\n```/.test(g1.reply) && JSON.stringify(Object.keys(g1.record)) === JSON.stringify(["terms_accepted", "terms_accepted_at"]), g1);
+  check("guest, auto-renewal ON: sign in or carry on, Terms tick kept, nothing else", g1?.step === "guest_auto_renew_offer" && /```buttons\n- Sign in\n- Continue without auto-renewal\n```/.test(g1.reply) && JSON.stringify(Object.keys(g1.record)) === JSON.stringify(["terms_accepted", "terms_accepted_at", "payment_method"]) && g1.record.payment_method === "gateway", g1);
   const g2 = step("Continue without auto-renewal", false, { terms_accepted: true, terms_accepted_at: "x" });
   check("guest taps 'Continue without auto-renewal': the form, auto-renewal recorded OFF", g2?.step === "guest_billing_form" && /```form\n/.test(g2.reply) && g2.record.auto_renew_consent === false, g2);
   const g3 = step(confirmOff, false);
@@ -69,6 +69,19 @@ console.log("\nThe fixed steps, answered without the model");
   check("signed in, saved details ON: the model's turn (the save)", step("Use my saved details — A: Yes. I accept the Terms and Conditions: Yes. Pay AED 695.00 with Card.", true, full) === null);
   check("an ordinary message is never a fixed step", step("what is MyHome?", false) === null && step("what is MyHome?", true) === null);
   check("prefill joins street and area when they differ", savedBillingPrefill({ billing_street: "Street 5", billing_area: "Al Barsha" }).address === "Street 5, Al Barsha");
+}
+
+console.log("\nMasked details are no details (staging, 3 Dec)");
+{
+  const masked = { subscriber_first_name: "M*******", subscriber_last_name: "**i", subscriber_email: "m***@g***", subscriber_mobile: "*********260", billing_street: "Street 1" };
+  check("the box holder's masked details do not count as billing details", !hasBillingDetails(masked));
+  const g = renewalFixedStep({ message: "Continue without auto-renewal", authenticated: false, data: masked, locale: "en", confirmed: false, autoRenew: undefined, method: null });
+  check("…so a guest with them still gets the form, and pays by card", g?.step === "guest_billing_form" && g.record.payment_method === "gateway", g);
+  check("a masked value is never prefilled", savedBillingPrefill(masked).full_name === "" && savedBillingPrefill(masked).email === "" && savedBillingPrefill(masked).phone === "");
+  const integ = src("../lib/integrations.ts");
+  check("the save treats masked KYC as missing and replaces it", /const unmasked = \(v: unknown\) =>/.test(integ) && /blankOrMasked\(kyc\[k\]\) && v && v\.trim\(\) && !v\.includes\("\*"\)/.test(integ));
+  check("renewalSubscriber skips a masked value for the next source", /!\(d\[k\] as string\)\.includes\("\*"\)/.test(route));
+  check("a guest's card is the card alone, and the box details are not copied for a guest", /its confirm line is the card ALONE/.test(route) && /Never record the subscriber fields from the box details for a guest/.test(route));
 }
 
 console.log("\nThe chat route");

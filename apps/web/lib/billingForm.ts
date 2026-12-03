@@ -105,9 +105,17 @@ export function billingCaseValues(d: BillingDetails): Record<string, string> {
   };
 }
 
+/**
+ * A value we may use: present and not masked. 3 Dec 2026, staging: on a guest
+ * renewal the model copied the box's MASKED holder details ("M*******", "**i",
+ * "m***@g***", "*********260") into the subscriber fields, so the form was
+ * skipped as if the details were known — and a save would have sent the stars.
+ */
+export const realValue = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && !v.includes("*");
+
 /** Whether the case already holds every billing detail the save needs. */
 export function hasBillingDetails(data: Record<string, unknown>): boolean {
-  const s = (k: string) => typeof data[k] === "string" && (data[k] as string).trim().length > 0;
+  const s = (k: string) => realValue(data[k]);
   return s("subscriber_first_name") && s("subscriber_last_name") && s("subscriber_email") && s("subscriber_mobile") && (s("billing_street") || s("billing_area"));
 }
 
@@ -150,7 +158,7 @@ export const FIXED_LINES: Record<BillingLocale, { autoRenew: string; fill: strin
 
 /** What the case already holds, for a signed-in customer's form. A masked mobile is left out. */
 export function savedBillingPrefill(data: Record<string, unknown>): Partial<Record<BillingField, string>> {
-  const s = (k: string) => (typeof data[k] === "string" ? (data[k] as string).trim() : "");
+  const s = (k: string) => (realValue(data[k]) ? (data[k] as string).trim() : "");
   const name = [s("subscriber_first_name"), s("subscriber_last_name")].filter(Boolean).join(" ") || s("contact_name");
   const phone = s("subscriber_mobile") || s("contact_phone");
   const street = s("billing_street"), area = s("billing_area");
@@ -196,14 +204,14 @@ export function renewalFixedStep(opts: {
     const c = GUEST_AUTO_RENEW_CHOICES[locale];
     return {
       step: "guest_auto_renew_offer",
-      record: { terms_accepted: true, terms_accepted_at: at },
+      record: { terms_accepted: true, terms_accepted_at: at, payment_method: "gateway" },
       reply: `${L.autoRenew}\n\n\`\`\`buttons\n- ${c.signIn}\n- ${c.without}\n\`\`\``,
     };
   }
   if (!authenticated && (continuesWithoutAutoRenew(message) || (opts.confirmed && opts.autoRenew !== true)) && !hasBillingDetails(data)) {
     return {
       step: "guest_billing_form",
-      record: { terms_accepted: true, ...(data["terms_accepted_at"] ? {} : { terms_accepted_at: at }), auto_renew_consent: false },
+      record: { terms_accepted: true, ...(data["terms_accepted_at"] ? {} : { terms_accepted_at: at }), auto_renew_consent: false, payment_method: "gateway" },
       reply: `${L.fill}\n\n${billingFormBlock(locale)}`,
     };
   }

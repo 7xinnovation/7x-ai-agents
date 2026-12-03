@@ -512,7 +512,7 @@ function withBillingRules(context: string | undefined, def: AgentDefinition, aut
   if (state.gatewayPayment?.reference) return context;
   const line = authenticated
     ? "\nBILLING DETAILS (signed in): never ask for them. Every Before payment ```toggles block of this renewal carries the line `on: use_saved_details` and, after the auto-renewal switch, `- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>` with their saved values from the details and the profile (Arabic: `استخدم بياناتي المحفوظة — …`; a masked mobile is left out). If they turn it off, the system has you show them a form to correct."
-    : "\nBILLING DETAILS (guest): never ask for the name, family name, mobile, email, area or street one at a time, and do not ask for them before the Before payment card is confirmed — the system then has you show ONE form for all four (full name, email, phone number, address). A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox; if they turn it on, the system has you offer a sign-in.";
+    : "\nBILLING DETAILS (guest): never ask for the name, family name, mobile, email, area or street one at a time, and do not ask for them before the Before payment card is confirmed — the system then shows ONE form for all four (full name, email, phone number, address). Never record the subscriber fields from the box details for a guest: those are the holder's MASKED details (with *), not this customer's. A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox, and its confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`) — UAE PAY is for signed-in customers only; if they turn auto-renewal on, the system offers a sign-in.";
   return `${context ?? ""}${line}`.trim();
 }
 
@@ -1808,7 +1808,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       agent.definition.tenantSlug === "nxn"
         ? () => {
             const d = liveState.data as Record<string, unknown>;
-            const s = (k: string) => (typeof d[k] === "string" && (d[k] as string).trim() ? (d[k] as string).trim() : undefined);
+            // A masked value ("M*******") is no value: the next source is used, never the stars.
+            const s = (k: string) => (typeof d[k] === "string" && (d[k] as string).trim() && !(d[k] as string).includes("*") ? (d[k] as string).trim() : undefined);
             // A real UAE PASS sign-in seeds contact_name, contact_phone and
             // contact_email onto the case (lib/knownContact) — the profile the
             // directive tells the model to draw on, read here directly.
