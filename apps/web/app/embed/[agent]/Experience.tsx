@@ -48,19 +48,36 @@ import { maskForDisplay } from "@/lib/maskIdentity";
 import { openExternal, isNative, postNative, nativeToken, nativeHandoff, onNativeEvent, type ExternalWindow } from "./nativeBridge";
 import { humanizeKey, humanizeValue } from "./humanize";
 
-/** The Mira presence: the pearl (styled by .dlg-orb in mira.css) — the voice
- *  control on the composer, as in the PMO's Mira 2.0 reference. The falcon sits
- *  inside it. */
-function Orb({ size = 25, state = "idle" }: { size?: number; state?: "idle" | "thinking" | "speaking" }) {
+/**
+ * The Mira presence: the MIRA PEARL from the Mira Pearl Dev Kit (3 December
+ * 2026) — the live WebGL pearl with the Mira bird printed into the silk,
+ * `public/mira-pearl.js` copied unchanged from the kit's web/mira-pearl.js. It
+ * replaces the CSS imitation (gradients with a flat bird stamped on top).
+ *
+ * As the kit's SPEC says: one calm loop in every state (the voice's listening
+ * and speaking are shown by the bar, not by the pearl), the app's navy shadow,
+ * a still frame under reduce-motion, paused off screen — all done by the
+ * element itself. The kit's still (`mira-pearl-still.png`) sits behind it, so
+ * a device without WebGL, or the moment before the script loads, shows the
+ * pearl rather than nothing.
+ */
+let pearlScriptRequested = false;
+function usePearlScript() {
+  useEffect(() => {
+    if (pearlScriptRequested || typeof window === "undefined") return;
+    pearlScriptRequested = true;
+    if (window.customElements?.get("mira-pearl")) return;
+    const s = document.createElement("script");
+    s.src = "/mira-pearl.js";
+    s.async = true;
+    document.head.appendChild(s);
+  }, []);
+}
+function Orb({ size = 36 }: { size?: number }) {
+  usePearlScript();
   return (
-    <span className="dlg-orb" style={{ ["--orb-size" as string]: `${size}px` }} data-state={state} aria-hidden="true">
-      <span className="dlg-orb-bloom" />
-      <span className="dlg-orb-body">
-        <span className="dlg-orb-flow a" />
-        <span className="dlg-orb-flow b" />
-        <span className="dlg-orb-sheen" />
-        <span className="dlg-orb-spec" />
-      </span>
+    <span className="dlg-pearl" style={{ width: size, height: size }} aria-hidden="true">
+      <mira-pearl size={size} />
     </span>
   );
 }
@@ -3727,7 +3744,7 @@ export function Experience({
                   aria-label={voice.active ? t.voiceStop : t.voiceStart}
                   title={voice.active ? t.voiceOn : t.voiceStart}
                 >
-                  <Orb size={36} state={voice.speaking ? "speaking" : voice.listening ? "thinking" : "idle"} />
+                  <Orb size={36} />
                 </button>
               ) : null}
               {streaming ? (

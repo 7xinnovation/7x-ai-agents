@@ -768,8 +768,22 @@
 .dlg-mic.is-speaking {
   animation: none;
 }
-.dlg-mic .dlg-orb {
+.dlg-mic .dlg-pearl {
   margin: 0;
+}
+
+/* The Mira Pearl (Mira Pearl Dev Kit, 3 Dec 2026): the live pearl draws itself
+   — shader, bird, shadow, motion — in <mira-pearl>. The kit's still sits behind
+   it for a device without WebGL and the moment before the script loads. */
+.dlg-pearl {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: url("/mira-pearl-still.png") center / contain no-repeat;
+}
+.dlg-pearl mira-pearl {
+  display: block;
 }
 .dlg-input-hint {
   color: rgba(80, 91, 113, 0.75);
