@@ -5,7 +5,7 @@
  * What changed, and what this checks without a microphone:
  *  - the reply is spoken one sentence at a time as it streams (speechUnits);
  *  - the speak route's default engine is Azure Speech on the same resource,
- *    with the realtime voice as fallback (lib/azureSpeech, the route);
+ *    with EchoNova as fallback (lib/azureSpeech, lib/echonovaVoice, the route);
  *  - the desktop barge-in detector no longer takes a misheard name for the
  *    customer (isEcho, heardTheCustomer), and needs to hear them twice;
  *  - the microphone meter hears a soft speaker and ignores a click;
@@ -23,7 +23,7 @@ import {
 import { speechUrl, ssmlFor, voiceFor, speechTimeoutMs, DEFAULT_VOICES, escapeXml } from "../lib/azureSpeech";
 import { engineFor, engineOrder, emiratiDialectOn } from "../lib/voiceEngines";
 import { fixDialect, notEmirati, keepsTheFacts, DIALECT_INSTRUCTION } from "../lib/emiratiDialect";
-import { ttsInstructions } from "../lib/realtimeVoice";
+import { echonovaChunks, echonovaVoiceFor, forEchoNova, ECHONOVA_DEFAULT_VOICES } from "../lib/echonovaVoice";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (p: string) => readFileSync(resolve(here, p), "utf8");
@@ -124,11 +124,12 @@ console.log("\nAzure Speech: the protocol");
   check("a longer sentence is given longer", speechTimeoutMs("a".repeat(300)) > speechTimeoutMs("a") && speechTimeoutMs("") >= 10000);
 }
 
-console.log("\nArabic is Emirati, spoken by the LLM voice");
+console.log("\nArabic is Emirati, spoken by EchoNova");
 {
-  check("Arabic goes to the realtime engine by default, English to Azure Speech", engineFor("ar", {}) === "realtime" && engineFor("en", {}) === "azure-speech");
-  check("the environment may change either", engineFor("ar", { VOICE_TTS_ENGINE_AR: "azure-speech" }) === "azure-speech" && engineFor("en", { VOICE_TTS_ENGINE: "realtime" }) === "realtime");
-  check("each engine is the other's fallback, and a request may name one", engineOrder("ar", null, {}).join(">") === "realtime>azure-speech" && engineOrder("en", null, {}).join(">") === "azure-speech>realtime" && engineOrder("ar", "azure-speech", {}).join(">") === "azure-speech>realtime");
+  check("both languages go to EchoNova by default", engineFor("ar", {}) === "echonova" && engineFor("en", {}) === "echonova");
+  check("the environment may change either", engineFor("ar", { VOICE_TTS_ENGINE_AR: "azure-speech" }) === "azure-speech" && engineFor("en", { VOICE_TTS_ENGINE: "azure-speech" }) === "azure-speech");
+  check("an old 'realtime' setting now means EchoNova", engineFor("ar", { VOICE_TTS_ENGINE_AR: "realtime" }) === "echonova");
+  check("each engine is the other's fallback, and a request may name one", engineOrder("ar", null, {}).join(">") === "echonova>azure-speech" && engineOrder("en", null, {}).join(">") === "echonova>azure-speech" && engineOrder("en", null, { VOICE_TTS_ENGINE: "azure-speech" }).join(">") === "azure-speech>echonova" && engineOrder("ar", "azure-speech", {}).join(">") === "azure-speech>echonova");
   check("the Emirati rewrite is on unless switched off", emiratiDialectOn({}) && !emiratiDialectOn({ VOICE_TTS_DIALECT_AR: "off" }));
   check("تبي is Saudi; an Emirati says تبا — and the clitic is kept", fixDialect("وتبي تجدده الحين؟") === "وتبا تجدده الحين؟");
   check("وش / أبغى / كذا / علشان are corrected", fixDialect("وش رايك، أبغى كذا علشان") === "شو رايك، أبا جذي عشان");
@@ -137,8 +138,16 @@ console.log("\nArabic is Emirati, spoken by the LLM voice");
   check("the facts must survive: numbers and Latin names", keepsTheFacts("رسوم MyBox هي 695 درهم", "رسوم MyBox ستمية وخمسة وتسعين درهم") === false && keepsTheFacts("رسوم MyBox هي 695 درهم", "رسوم MyBox 695 درهم الحين") === true);
   check("a rewrite that is not Arabic any more, or has grown into a speech, is refused", keepsTheFacts("رسوم التجديد 695 درهم", "renewal fee 695") === false && keepsTheFacts("زين", "زين ".repeat(40)) === false);
   check("the prompt names the dialect, the blocklist and the name ميره", /EMIRATI, NOT SAUDI/.test(DIALECT_INSTRUCTION) && /NEVER use: تبي/.test(DIALECT_INSTRUCTION) && /ميره — never ميرا/.test(DIALECT_INSTRUCTION));
-  check("the Arabic voice is told to be Emirati, not Saudi, and verbatim", /EMIRATI accent/.test(ttsInstructions("ar")) && /never Saudi/.test(ttsInstructions("ar")) && /EXACTLY as written/.test(ttsInstructions("ar")));
-  check("the English voice instruction is unchanged in substance", /You are Mira/.test(ttsInstructions("en")) && /NEVER SPEAK PUNCTUATION ALOUD/.test(ttsInstructions("en")) && /six hundred ninety-five dirhams/.test(ttsInstructions("en")));
+  check("the default Arabic voice is an Emirati woman, English a woman too", ECHONOVA_DEFAULT_VOICES.ar.name.startsWith("ae_") && echonovaVoiceFor("ar", {}) === ECHONOVA_DEFAULT_VOICES.ar.id && echonovaVoiceFor("en", {}) === ECHONOVA_DEFAULT_VOICES.en.id);
+  check("a voice setting overrides the default", echonovaVoiceFor("ar", { ECHONOVA_VOICE_AR: "abc" }) === "abc" && echonovaVoiceFor("en", { ECHONOVA_VOICE_EN: " xyz " }) === "xyz");
+  check("brackets are tags to EchoNova, so they go and their words stay", forEchoNova("Your box [number] is <ready>.") === "Your box number is ready.");
+  check("a text with nothing to say is not sent", forEchoNova("... — !") === "" && forEchoNova("[ ]") === "");
+  const long = Array.from({ length: 30 }, (_, i) => `هذه الجملة رقم ${i + 1} من الرد الطويل.`).join(" ");
+  const parts = echonovaChunks(long);
+  check("a long reply is cut under 500 characters, at sentence ends, losing nothing", parts.length > 1 && parts.every((p) => p.length <= 500 && /[.]$/.test(p)) && parts.join(" ").replace(/\s+/g, " ") === long, parts.map((p) => p.length));
+  const word = "a".repeat(1200);
+  check("even one unbroken run longer than the limit is cut", echonovaChunks(word).every((p) => p.length <= 500) && echonovaChunks(word).join("") === word);
+  check("a short text is one piece", echonovaChunks("Hello there. How are you?").join("|") === "Hello there. How are you?");
 }
 
 console.log("\nThe speak route");
@@ -146,15 +155,17 @@ console.log("\nThe speak route");
   const route = src("../app/api/nxn/voice/speak/route.ts");
   check("the engine is chosen per language, and the engines fall back to each other", /engineOrder\(locale, asked\)/.test(route) && /for \(const engine of order\)/.test(route));
   check("Arabic is rewritten into Emirati before it is spoken, and the response says what was said", /locale === "ar" && emiratiDialectOn\(\)/.test(route) && /dialect \? toEmirati\(text\)/.test(route) && /X-Voice-Dialect/.test(route) && /X-Voice-Spoken/.test(route));
-  check("the realtime voice is instructed per language", /sessionUpdate\(VOICE, ttsInstructions\(locale\)\)/.test(route));
-  check("the LLM voice is tried twice before the voice is allowed to change mid-reply", /const attempts = engine === "realtime" \? 2 : 1;/.test(route) && /for \(let attempt = 1; attempt <= attempts; attempt\+\+\)/.test(route));
-  check("the realtime handshake overlaps the Emirati rewrite", /speakRealtime\(spokenP\.then\(\(d\) => d\.text\), locale\)/.test(route) && /void textReady\.then\(/.test(route));
+  check("EchoNova is given the per-language voice and the key in the Authorization header", /echonovaVoiceFor\(locale\)/.test(route) && /Authorization: `Bearer \$\{ECHONOVA_KEY\}`/.test(route) && /process\.env\.ECHONOVA_API_KEY/.test(route));
+  check("EchoNova is tried twice before the voice is allowed to change mid-reply", /const attempts = engine === "echonova" \? 2 : 1;/.test(route) && /for \(let attempt = 1; attempt <= attempts; attempt\+\+\)/.test(route));
+  check("the EchoNova handshake overlaps the Emirati rewrite", /speakEchoNova\(spokenP\.then\(\(d\) => d\.text\), locale\)/.test(route) && /void textReady\.then\(/.test(route));
+  check("pieces go one at a time, the next only after done", /case "done":\s*\n\s*sendNext\(\);/.test(route) && /echonovaChunks\(forEchoNova\(raw\)\)/.test(route));
+  check("audio in any other format than PCM16 mono 24 kHz is refused, not played at the wrong speed", /m\.sampleRate !== 24000/.test(route) && /pcm_s16le/.test(route));
+  check("gpt-realtime is gone from the route", !/gpt-realtime-1\.5|sessionUpdate|response\.output_audio\.delta|speakRealtime/.test(route));
   check("the first-sound deadline starts when the text is sent, and a recovery is reported in a header", /setTimeout\(\(\) => settleFirst\(bytes > 0\), FIRST_AUDIO_MS\)/.test(route) && /X-Voice-Recovered/.test(route));
   check("the request says which language is being spoken", /body\?\.locale === "ar"/.test(route));
-  check("the response says which engine spoke", /"X-Voice-Engine": "azure-speech"/.test(route) && /"X-Voice-Engine": "realtime"/.test(route));
+  check("the response says which engine spoke", /"X-Voice-Engine": "azure-speech"/.test(route) && /"X-Voice-Engine": "echonova"/.test(route));
   check("short utterances are cached, so acknowledgements cost nothing the second time", /CACHE_MAX_CHARS/.test(route) && /"X-Voice-Cache": "hit"/.test(route));
-  check("the realtime fallback still speaks the GA protocol", /case "response\.output_audio\.delta"/.test(route) && !/api-version=/.test(route));
-  check("a realtime response the model did not complete is logged, even with some audio", /status !== "completed"/.test(route));
+  check("an EchoNova error or a dropped socket is logged with its reason", /case "error":/.test(route) && /ws\.on\("close"/.test(route) && /engine: "echonova"/.test(route));
   check("nothing configured is a 501, a failure is a 502", /501\)/.test(route) && /status: 502|\? 501 : 502/.test(route));
   check("the route exports only route fields", !/^export (function|const) (?!runtime)/m.test(route));
 }

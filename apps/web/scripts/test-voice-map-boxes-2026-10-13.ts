@@ -7,7 +7,6 @@
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { realtimeUrl, sessionUpdate } from "../lib/realtimeVoice";
 import { heardTheCustomer, bagOfWords, forSpeech } from "../app/embed/[agent]/useVoiceChat";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,12 +17,8 @@ function check(name: string, ok: boolean, detail?: unknown) {
   console.log(`  ${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : " — " + JSON.stringify(detail)}`);
 }
 
-console.log("\nVoice — the GA realtime protocol");
+console.log("\nVoice — the speak route (gpt-realtime replaced by EchoNova, 3 Dec 2026)");
 const speak = src("../app/api/nxn/voice/speak/route.ts");
-check("the URL is v1 with the model in the query and no api-version", realtimeUrl("https://res.services.ai.azure.com/", "gpt-realtime-1.5") === "wss://res.services.ai.azure.com/openai/v1/realtime?model=gpt-realtime-1.5");
-const su = sessionUpdate("marin", "read it") as { type: string; session: { type: string; output_modalities: string[]; audio: { output: { voice: string; format: { type: string; rate: number } }; input: { turn_detection: null } } } };
-check("the session is typed realtime, audio out, PCM16 at 24 kHz, no turn detection", su.type === "session.update" && su.session.type === "realtime" && su.session.output_modalities.join() === "audio" && su.session.audio.output.voice === "marin" && su.session.audio.output.format.type === "audio/pcm" && su.session.audio.output.format.rate === 24000 && su.session.audio.input.turn_detection === null);
-check("the route reads the GA audio event and never the preview one", /case "response\.output_audio\.delta"/.test(speak) && !/case "response\.audio\.delta"/.test(speak) && !/api-version=/.test(speak + src("../lib/realtimeVoice.ts")));
 check("a session with no audio is a 502, not an empty 200", /501 : 502|status: 502/.test(speak) && /voice_unavailable/.test(speak) && /FIRST_AUDIO_MS/.test(speak));
 check("the route exports only route fields", !/^export (function|const) (?!runtime)/m.test(speak));
 

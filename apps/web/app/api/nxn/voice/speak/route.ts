@@ -1,9 +1,9 @@
 import { NextRequest } from "next/server";
 import WebSocket from "ws";
 import { log } from "@/lib/logger";
-import { realtimeUrl, sessionUpdate, ttsInstructions } from "@/lib/realtimeVoice";
+import { ECHONOVA_TTS_URL, echonovaChunks, echonovaVoiceFor, forEchoNova } from "@/lib/echonovaVoice";
 import { speechRequest, speechUrl, voiceFor, type SpeechLocale } from "@/lib/azureSpeech";
-import { engineOrder, emiratiDialectOn, type Engine } from "@/lib/voiceEngines";
+import { engineOrder, emiratiDialectOn, parseEngine, type Engine } from "@/lib/voiceEngines";
 import { toEmirati } from "@/lib/emiratiDialect";
 
 export const runtime = "nodejs";
@@ -24,7 +24,7 @@ export const runtime = "nodejs";
  * 0.55 s to first byte — and the realtime engine is kept as the fallback for a
  * resource that does not carry Speech. Both emit the same bytes, so the client
  * does not know which one spoke. VOICE_TTS_ENGINE chooses ("azure-speech",
- * the default, or "realtime"); a request may also name one, which the probe
+ * the default, or "echonova"); a request may also name one, which the probe
  * script uses to compare them.
  *
  * ARABIC IS EMIRATI, AND SPOKEN BY THE LLM VOICE (later the same day). Every
@@ -38,25 +38,23 @@ export const runtime = "nodejs";
  * Short utterances are cached in memory: the spoken acknowledgements ("Checking
  * pricing.") recur every turn and should cost nothing the second time.
  *
- * THE GA REALTIME PROTOCOL (13 October 2026), kept for the fallback. Azure
- * retired the Realtime PREVIEW protocol and every session was being answered
- * with `realtime_beta_access_required`, after which this route closed an EMPTY
- * 200 stream, the client fell back to the device's own voice, and the barge-in
- * detector cut it off a third of a second in. The GA differences:
- * `/openai/v1/realtime?model=<deployment>` with NO api-version, a
- * `session.update` typed "realtime" with the voice and format under
- * `audio.output`, and audio arriving as `response.output_audio.delta`. The
- * response is honest: the socket is opened and the FIRST audio chunk awaited
- * before any status is sent, so a failure is a 502, never a 200 with nothing
- * in it.
+ * GPT-REALTIME REPLACED BY ECHONOVA (3 December 2026). The Arabic voice is
+ * now EchoNova's text-to-speech stream with a native Emirati voice
+ * (lib/echonovaVoice), so the accent no longer rests on a conversational model
+ * obeying an instruction, and the same text reads the same way every time. It
+ * speaks the same PCM16 / 24 kHz the client plays; "realtime" in a setting or
+ * a request now means EchoNova. English followed the same day, so EchoNova
+ * speaks both languages and Azure Speech is the fallback for each.
+ * ECHONOVA_API_KEY turns it on; ECHONOVA_VOICE_AR
+ * and ECHONOVA_VOICE_EN choose the voices.
  *
  * If neither engine is configured, 501, and the client falls back to on-device
  * SpeechSynthesis so voice still works.
  */
 const ENDPOINT = process.env.AZURE_REALTIME_ENDPOINT;
 const KEY = process.env.AZURE_REALTIME_KEY;
-const DEPLOY = process.env.AZURE_REALTIME_DEPLOYMENT || "gpt-realtime-1.5";
-const VOICE = process.env.AZURE_REALTIME_VOICE || "marin";
+/** EchoNova (Arabic by default, English fallback); see lib/echonovaVoice. */
+const ECHONOVA_KEY = process.env.ECHONOVA_API_KEY;
 const SPEECH_URL = speechUrl(ENDPOINT, process.env.AZURE_SPEECH_ENDPOINT);
 const SPEECH_KEY = process.env.AZURE_SPEECH_KEY || KEY;
 /**
@@ -67,7 +65,7 @@ const SPEECH_KEY = process.env.AZURE_SPEECH_KEY || KEY;
  */
 const FIRST_AUDIO_MS = 8000;
 const HANDSHAKE_MS = 12000;
-/** How long a whole realtime utterance may take. */
+/** How long a whole EchoNova utterance may take. */
 const TOTAL_MS = 45000;
 const AUDIO_HEADERS = {
   "Content-Type": "application/octet-stream",
@@ -125,26 +123,32 @@ async function speakAzure(text: string, locale: SpeechLocale): Promise<Response 
 }
 
 /**
- * The realtime model as a speaker. `textReady` may still be being written —
- * the Emirati rewrite takes a second or two — so the socket is opened and the
- * session configured meanwhile, and the text is sent the moment both are
- * ready. The handshake and the rewrite overlap instead of queueing.
+ * EchoNova as a speaker (3 December 2026; replaces gpt-realtime). `textReady`
+ * may still be being written — the Emirati rewrite takes a second or two — so
+ * the socket is opened meanwhile and the text sent the moment both are ready.
+ * A text over EchoNova's 500-character limit is cut at sentence ends and the
+ * pieces are spoken one after another on the same socket, each after the
+ * previous one's `done` (a second synthesize would cancel the first).
+ *
+ * Honest like the rest of the route: the first audio is awaited before any
+ * status is sent, so a failure is a reason (and the next engine), never a 200
+ * with nothing in it.
  */
-async function speakRealtime(textReady: Promise<string>, locale: SpeechLocale): Promise<Response | string> {
-  if (!ENDPOINT || !KEY) return "realtime not configured";
-  const ws = new WebSocket(realtimeUrl(ENDPOINT, DEPLOY), { headers: { "api-key": KEY } });
+async function speakEchoNova(textReady: Promise<string>, locale: SpeechLocale): Promise<Response | string> {
+  if (!ECHONOVA_KEY) return "echonova not configured";
+  const voiceId = echonovaVoiceFor(locale);
+  const ws = new WebSocket(ECHONOVA_TTS_URL, { headers: { Authorization: `Bearer ${ECHONOVA_KEY}` } });
   /** Audio that arrived before the response stream existed to carry it. */
   const pending: Uint8Array[] = [];
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   let closed = false;
   let failure: string | null = null;
   let bytes = 0;
+  let pieces: string[] = [];
+  let next = 0;
   let settleFirst: (ok: boolean) => void = () => {};
   const first = new Promise<boolean>((r) => { settleFirst = r; });
 
-  const send = (o: unknown) => {
-    try { ws.send(JSON.stringify(o)); } catch { /* socket gone */ }
-  };
   let timeout: ReturnType<typeof setTimeout> | null = null;
   const finish = (err?: string) => {
     if (closed) return;
@@ -152,7 +156,7 @@ async function speakRealtime(textReady: Promise<string>, locale: SpeechLocale): 
     if (timeout) clearTimeout(timeout);
     if (err) {
       failure = err;
-      log.error("voice_speak_failed", new Error(err), { engine: "realtime", deployment: DEPLOY, bytes });
+      log.error("voice_speak_failed", new Error(err), { engine: "echonova", voiceId, bytes });
     }
     try { ws.close(); } catch { /* ignore */ }
     try { controller?.close(); } catch { /* already closed */ }
@@ -168,50 +172,57 @@ async function speakRealtime(textReady: Promise<string>, locale: SpeechLocale): 
     }
     settleFirst(true);
   };
+  const sendNext = () => {
+    if (closed) return;
+    if (next >= pieces.length) { finish(); return; }
+    const text = pieces[next]!;
+    try {
+      ws.send(JSON.stringify({ type: "synthesize", text, voiceId, requestId: String(next) }));
+    } catch (e) {
+      finish(e instanceof Error ? e.message : "send failed");
+    }
+    next++;
+  };
 
   timeout = setTimeout(() => finish("timeout"), TOTAL_MS);
-  ws.on("message", (raw: Buffer) => {
-    let m: { type?: string; delta?: string; error?: unknown; response?: { status?: string; status_details?: unknown } };
+  ws.on("open", () => {
+    void textReady.then(
+      (raw) => {
+        if (closed) return;
+        pieces = echonovaChunks(forEchoNova(raw));
+        if (!pieces.length) { finish("nothing to say"); return; }
+        sendNext();
+        // The deadline for the first sound starts now, not at connect time.
+        setTimeout(() => settleFirst(bytes > 0), FIRST_AUDIO_MS);
+      },
+      () => finish("text never arrived")
+    );
+  });
+  ws.on("message", (raw: Buffer, isBinary: boolean) => {
+    if (isBinary) { push(new Uint8Array(raw)); return; }
+    let m: { type?: string; sampleRate?: number; encoding?: string; channels?: number; code?: string; message?: string };
     try { m = JSON.parse(raw.toString()); } catch { return; }
     switch (m.type) {
-      case "session.created":
-        send(sessionUpdate(VOICE, ttsInstructions(locale)));
+      case "start":
+        // The client plays PCM16 mono at 24 kHz; anything else would play at the wrong speed.
+        if ((m.sampleRate && m.sampleRate !== 24000) || (m.encoding && m.encoding !== "pcm_s16le") || (m.channels && m.channels !== 1)) {
+          finish(`unexpected audio format ${m.encoding}/${m.sampleRate}/${m.channels}`);
+        }
         break;
-      case "session.updated":
-        void textReady.then(
-          (text) => {
-            if (closed) return;
-            send({
-              type: "conversation.item.create",
-              item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
-            });
-            send({ type: "response.create" });
-            // The deadline for the first sound starts now, not at connect time.
-            setTimeout(() => settleFirst(bytes > 0), FIRST_AUDIO_MS);
-          },
-          () => finish("text never arrived")
-        );
+      case "done":
+        sendNext();
         break;
-      case "response.output_audio.delta":
-        if (m.delta) push(new Uint8Array(Buffer.from(m.delta, "base64")));
+      case "cancelled":
+        finish(bytes ? undefined : "cancelled");
         break;
-      case "response.done": {
-        // A response that did not complete is said, even when some audio came —
-        // a reply cut short by the model is exactly the thing to be able to read.
-        const status = m.response?.status;
-        if (bytes === 0) finish(`no audio: ${status ?? "?"} ${JSON.stringify(m.response?.status_details ?? {}).slice(0, 200)}`);
-        else if (status && status !== "completed") finish(`${status}: ${JSON.stringify(m.response?.status_details ?? {}).slice(0, 200)}`);
-        else finish();
-        break;
-      }
       case "error":
-        finish(JSON.stringify(m.error).slice(0, 300));
+        finish(`${m.code ?? "error"}: ${(m.message ?? "").slice(0, 200)}`);
         break;
     }
   });
   ws.on("unexpected-response", (_r, res) => finish(`HTTP ${res.statusCode ?? "?"} at handshake`));
   ws.on("error", (e: Error) => finish(e.message));
-  ws.on("close", () => finish());
+  ws.on("close", (code: number, reason: Buffer) => finish(next < pieces.length || !bytes ? `closed ${code} ${reason.toString().slice(0, 100)}` : undefined));
 
   const ok = await Promise.race([
     first,
@@ -219,7 +230,7 @@ async function speakRealtime(textReady: Promise<string>, locale: SpeechLocale): 
   ]);
   if (!ok) {
     finish(failure ?? "no audio before the deadline");
-    return `realtime: ${failure ?? "no audio before the deadline"}`;
+    return `echonova: ${failure ?? "no audio before the deadline"}`;
   }
 
   const stream = new ReadableStream<Uint8Array>({
@@ -233,15 +244,16 @@ async function speakRealtime(textReady: Promise<string>, locale: SpeechLocale): 
     },
     cancel() {
       // Client aborted playback (toggled voice off / interrupted) — stop generating.
+      try { ws.send(JSON.stringify({ type: "cancel" })); } catch { /* gone */ }
       finish();
     },
   });
 
-  return new Response(stream, { headers: { ...AUDIO_HEADERS, "X-Voice-Engine": "realtime", "X-Voice-Name": VOICE } });
+  return new Response(stream, { headers: { ...AUDIO_HEADERS, "X-Voice-Engine": "echonova", "X-Voice-Name": voiceId } });
 }
 
 export async function POST(req: NextRequest) {
-  if (!ENDPOINT || !KEY) return unavailable("no voice engine configured", 501);
+  if (!(SPEECH_URL && SPEECH_KEY) && !ECHONOVA_KEY) return unavailable("no voice engine configured", 501);
   let text = "";
   let locale: SpeechLocale = "en";
   let asked: Engine | null = null;
@@ -249,7 +261,7 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as { text?: unknown; locale?: unknown; engine?: unknown };
     text = typeof body?.text === "string" ? body.text : "";
     if (body?.locale === "ar") locale = "ar";
-    if (body?.engine === "realtime" || body?.engine === "azure-speech") asked = body.engine;
+    asked = parseEngine(body?.engine);
   } catch {
     /* invalid body */
   }
@@ -259,20 +271,19 @@ export async function POST(req: NextRequest) {
 
   // The customer reads the formal reply; in Arabic they hear an Emirati one.
   // The rewrite is started here and awaited only where it is needed, so the
-  // realtime handshake can run alongside it. It never rejects.
+  // EchoNova handshake can run alongside it. It never rejects.
   const dialect = locale === "ar" && emiratiDialectOn();
   const spokenP = dialect ? toEmirati(text) : Promise.resolve({ text, rewritten: false });
 
   const order = engineOrder(locale, asked);
   const reasons: string[] = [];
   for (const engine of order) {
-    // The LLM voice occasionally produces no audio at all; a second session
-    // almost always does, and costs far less than the voice changing mid-reply.
-    const attempts = engine === "realtime" ? 2 : 1;
+    // A dropped socket is worth one more try before the voice changes mid-reply.
+    const attempts = engine === "echonova" ? 2 : 1;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       const r = engine === "azure-speech"
         ? await speakAzure((await spokenP).text, locale)
-        : await speakRealtime(spokenP.then((d) => d.text), locale);
+        : await speakEchoNova(spokenP.then((d) => d.text), locale);
       if (typeof r !== "string") {
         const spoken = await spokenP;
         if (dialect) {
