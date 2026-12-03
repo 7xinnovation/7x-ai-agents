@@ -133,3 +133,90 @@ export const GUEST_AUTO_RENEW_CHOICES: Record<BillingLocale, { signIn: string; w
 export function continuesWithoutAutoRenew(message: string | undefined | null): boolean {
   return /^\s*(continue without auto-?renewal|المتابعة بدون التجديد التلقائي)\.?\s*$/i.test(String(message ?? ""));
 }
+
+/** The sentence before each fixed step's block. */
+export const FIXED_LINES: Record<BillingLocale, { autoRenew: string; fill: string; check: string }> = {
+  en: {
+    autoRenew: "Auto-renewal charges your box every year to a card saved on your Emirates Post account, so it needs you to sign in with UAE PASS. You can sign in now, or carry on and renew this year without it.",
+    fill: "Please fill in your billing details below.",
+    check: "Please check and correct your billing details below.",
+  },
+  ar: {
+    autoRenew: "التجديد التلقائي يخصم رسوم صندوقك كل سنة من بطاقة محفوظة في حسابك لدى بريد الإمارات، لذلك يحتاج إلى تسجيل الدخول عبر UAE PASS. يمكنك تسجيل الدخول الآن، أو المتابعة وتجديد هذا العام بدونه.",
+    fill: "يرجى تعبئة بيانات الفوترة أدناه.",
+    check: "يرجى مراجعة بيانات الفوترة وتعديلها أدناه.",
+  },
+};
+
+/** What the case already holds, for a signed-in customer's form. A masked mobile is left out. */
+export function savedBillingPrefill(data: Record<string, unknown>): Partial<Record<BillingField, string>> {
+  const s = (k: string) => (typeof data[k] === "string" ? (data[k] as string).trim() : "");
+  const name = [s("subscriber_first_name"), s("subscriber_last_name")].filter(Boolean).join(" ") || s("contact_name");
+  const phone = s("subscriber_mobile") || s("contact_phone");
+  const street = s("billing_street"), area = s("billing_area");
+  return {
+    full_name: name,
+    email: s("subscriber_email") || s("contact_email"),
+    phone: phone.includes("*") ? "" : phone,
+    address: street && area && street !== area ? `${street}, ${area}` : street || area,
+  };
+}
+
+export interface FixedStep {
+  reply: string;
+  record: Record<string, unknown>;
+  step: "guest_auto_renew_offer" | "guest_billing_form" | "saved_details_form";
+}
+
+/**
+ * The renewal's fixed steps, answered by the chat route without the model
+ * (3 December 2026: told to, the model asked "who is renewing" instead and
+ * tried to save). Null when this turn is the model's.
+ *
+ *  - a GUEST confirms the Before payment card with auto-renewal ON: sign in, or
+ *    carry on without it (nothing saved; the Terms tick is kept);
+ *  - a GUEST without billing details confirms without auto-renewal, or taps
+ *    "Continue without auto-renewal": the form;
+ *  - SIGNED IN with "Use my saved details" turned OFF: the form, prefilled.
+ */
+export function renewalFixedStep(opts: {
+  message: string;
+  authenticated: boolean;
+  data: Record<string, unknown>;
+  locale: BillingLocale;
+  confirmed: boolean;
+  autoRenew: boolean | undefined;
+  method: "gateway" | "uaepay" | null;
+  now?: Date;
+}): FixedStep | null {
+  const { message, authenticated, data, locale } = opts;
+  const L = FIXED_LINES[locale];
+  const at = (opts.now ?? new Date()).toISOString();
+  if (!authenticated && opts.confirmed && opts.autoRenew === true) {
+    const c = GUEST_AUTO_RENEW_CHOICES[locale];
+    return {
+      step: "guest_auto_renew_offer",
+      record: { terms_accepted: true, terms_accepted_at: at },
+      reply: `${L.autoRenew}\n\n\`\`\`buttons\n- ${c.signIn}\n- ${c.without}\n\`\`\``,
+    };
+  }
+  if (!authenticated && (continuesWithoutAutoRenew(message) || (opts.confirmed && opts.autoRenew !== true)) && !hasBillingDetails(data)) {
+    return {
+      step: "guest_billing_form",
+      record: { terms_accepted: true, ...(data["terms_accepted_at"] ? {} : { terms_accepted_at: at }), auto_renew_consent: false },
+      reply: `${L.fill}\n\n${billingFormBlock(locale)}`,
+    };
+  }
+  if (authenticated && opts.confirmed && useSavedAnswer(message) === false) {
+    return {
+      step: "saved_details_form",
+      record: {
+        terms_accepted: true, terms_accepted_at: at,
+        ...(opts.autoRenew === undefined ? {} : { auto_renew_consent: opts.autoRenew }),
+        ...(opts.method ? { payment_method: opts.method } : {}),
+      },
+      reply: `${L.check}\n\n${billingFormBlock(locale, savedBillingPrefill(data))}`,
+    };
+  }
+  return null;
+}

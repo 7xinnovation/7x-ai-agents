@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import {
   billingFormBlock, billingFormTemplate, parseBillingForm, splitFullName, billingCaseValues, hasBillingDetails,
-  useSavedAnswer, continuesWithoutAutoRenew, GUEST_AUTO_RENEW_CHOICES, BILLING_LABELS,
+  useSavedAnswer, continuesWithoutAutoRenew, GUEST_AUTO_RENEW_CHOICES, BILLING_LABELS, renewalFixedStep, savedBillingPrefill,
 } from "../lib/billingForm";
 
 let pass = 0, fail = 0;
@@ -48,12 +48,34 @@ check("the guest's carry-on button, both languages", continuesWithoutAutoRenew(G
 check("the guest's sign-in button opens UAE PASS in the page (Experience handles exactly 'Sign in')", GUEST_AUTO_RENEW_CHOICES.en.signIn === "Sign in" && GUEST_AUTO_RENEW_CHOICES.ar.signIn === "تسجيل الدخول");
 check("no form label ends like a Before-payment confirm", !/(continue to payment|with card|بالبطاقة)$/i.test(BILLING_LABELS.en.confirm) && !/(المتابعة إلى الدفع)$/.test(BILLING_LABELS.ar.confirm));
 
+console.log("\nThe fixed steps, answered without the model");
+{
+  const confirmOn = "Renew this box automatically every year: Yes. I accept the Terms and Conditions: Yes. Pay AED 695.00 with Card.";
+  const confirmOff = confirmOn.replace(": Yes. I accept", ": No. I accept");
+  const step = (message: string, authenticated: boolean, data: Record<string, unknown> = {}, autoRenew = ((m) => (m ? /yes/i.test(m[1]!) : undefined))(message.match(/(?:auto-?renew|automatically|تلقائي)[^:.]*:\s*(Yes|No)\b/i))) =>
+    renewalFixedStep({ message, authenticated, data, locale: /[\u0600-\u06FF]/.test(message) ? "ar" : "en", confirmed: /with card\.?$|بالبطاقة\.?$/i.test(message), autoRenew, method: null, now: new Date("2026-12-03T10:00:00Z") });
+  const g1 = step(confirmOn, false);
+  check("guest, auto-renewal ON: sign in or carry on, Terms tick kept, nothing else", g1?.step === "guest_auto_renew_offer" && /```buttons\n- Sign in\n- Continue without auto-renewal\n```/.test(g1.reply) && JSON.stringify(Object.keys(g1.record)) === JSON.stringify(["terms_accepted", "terms_accepted_at"]), g1);
+  const g2 = step("Continue without auto-renewal", false, { terms_accepted: true, terms_accepted_at: "x" });
+  check("guest taps 'Continue without auto-renewal': the form, auto-renewal recorded OFF", g2?.step === "guest_billing_form" && /```form\n/.test(g2.reply) && g2.record.auto_renew_consent === false, g2);
+  const g3 = step(confirmOff, false);
+  check("guest confirms with it OFF and no details: the form", g3?.step === "guest_billing_form");
+  const full = { subscriber_first_name: "A", subscriber_last_name: "B", subscriber_email: "a@b.ae", subscriber_mobile: "0501234567", billing_street: "X" };
+  check("guest confirms with details already recorded: the model's turn (the save)", step(confirmOff, false, full) === null);
+  const ar = step("جدّد هذا الصندوق تلقائياً كل عام: Yes. أوافق على الشروط والأحكام: Yes. ادفع AED 695.00 بالبطاقة.", false);
+  check("Arabic: the offer in Arabic, the Arabic buttons", ar?.step === "guest_auto_renew_offer" && /UAE PASS/.test(ar.reply) && /- تسجيل الدخول\n- المتابعة بدون التجديد التلقائي/.test(ar.reply), ar);
+  const s1 = step("Renew this box automatically every year: Yes. Use my saved details — Mohammed Ali, m@x.ae, 0505445260, Al Barsha: No. I accept the Terms and Conditions: Yes. Pay AED 695.00 with Card.", true, { ...full, subscriber_first_name: "Mohammed", subscriber_last_name: "Ali", subscriber_mobile: "*******260", billing_street: "Al Barsha", billing_area: "Al Barsha" });
+  check("signed in, saved details OFF: the form prefilled (masked mobile left out), choices recorded, no save", s1?.step === "saved_details_form" && /- full_name: Full name \| text \| Mohammed Ali/.test(s1.reply) && /- phone: Phone number \| tel\n/.test(s1.reply) && /- address: Address \| text \| Al Barsha\n/.test(s1.reply) && s1.record.auto_renew_consent === true && s1.record.terms_accepted === true, s1);
+  check("signed in, saved details ON: the model's turn (the save)", step("Use my saved details — A: Yes. I accept the Terms and Conditions: Yes. Pay AED 695.00 with Card.", true, full) === null);
+  check("an ordinary message is never a fixed step", step("what is MyHome?", false) === null && step("what is MyHome?", true) === null);
+  check("prefill joins street and area when they differ", savedBillingPrefill({ billing_street: "Street 5", billing_area: "Al Barsha" }).address === "Street 5, Al Barsha");
+}
+
 console.log("\nThe chat route");
 check("a submitted form is recorded on the case before the turn", /const form = parseBillingForm\(effectiveMessage\);[\s\S]{0,200}billingCaseValues\(form\)[\s\S]{0,300}action: "billing_form_recorded"/.test(route));
-check("…and the turn saves the renewal, not asks again", /if \(inRenewal && unpaid && parseBillingForm\(message\)\)[\s\S]{0,700}saveNow\(/.test(route));
-check("a guest with auto-renewal ON is offered sign-in or to carry on, and nothing is saved", /if \(!authenticated && inRenewal && unpaid && BEFORE_PAYMENT_CONFIRMED\.test\(message\) && autoRenewAnswer\(message\) === true\)[\s\S]{0,900}do NOT call the save tool[\s\S]{0,600}c\.signIn[\s\S]{0,40}c\.without/.test(route));
-check("a guest without auto-renewal gets the form when details are missing, else the save", /continuesWithoutAutoRenew\(message\) \|\| BEFORE_PAYMENT_CONFIRMED\.test\(message\)[\s\S]{0,500}hasBillingDetails\(state\.data\)[\s\S]{0,200}saveNow\(\{ guest: true[\s\S]{0,120}formLine\(false\)/.test(route));
-check("signed in with 'Use my saved details' OFF: the form, prefilled, before the save", /useSavedAnswer\(message\) === false\)[\s\S]{0,900}do NOT call the save tool yet\. " \+ formLine\(true\)/.test(route));
+check("…and the turn saves the renewal, asking who is renewing first only if it is not known", /if \(inRenewal && unpaid && parseBillingForm\(message\)\)[\s\S]{0,700}saveNow\(/.test(route) && /if who is renewing the box — renewed_by — is not recorded yet, ask that ONE question first/.test(route));
+check("the fixed steps are answered by the route without the model, stored, and audited", /const fixed = renewalFixedStep\(\{[\s\S]{0,900}appendMessage\(session\.conversationId, "assistant", fixed\.reply\)[\s\S]{0,200}action: `renewal_\$\{fixed\.step\}`/.test(route));
+check("a guest with details recorded is saved by the model", /hasBillingDetails\(state\.data\) && \(continuesWithoutAutoRenew\(message\)[\s\S]{0,600}saveNow\(\{ guest: true/.test(route));
 check("the signed-in card carries the saved-details switch, on by default", /on: use_saved_details\\n- auto_renew_consent: Renew this box automatically every year\\n- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>/.test(route));
 check("the guest one-tap card now carries the auto-renewal switch", /`checkboxes: terms_accepted`, the switch `- auto_renew_consent: Renew this box automatically every year`/.test(route));
 check("standing rules on every renewal turn before payment, never one-at-a-time questions for a guest", /function withBillingRules/.test(route) && /never ask for the name, family name, mobile, email, area or street one at a time/.test(route) && /withOneTapOpener\(withBillingRules\(/.test(route));

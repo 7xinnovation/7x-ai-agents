@@ -80,7 +80,7 @@ import { NAME_CONFLICT_DOC_KEY, withPartnerTypes } from "@/lib/docIdentity";
 import { findBlocked, type BlockedMatch } from "@/lib/blocklist";
 import { promisesMapWithout, locateBlock, addressAlreadyKnown, mapOfferGuard, linkGuard, arabicLinks } from "@/lib/locateGuard";
 import { messageLocale, historyLocale } from "@/lib/replyLocale";
-import { parseBillingForm, billingCaseValues, hasBillingDetails, billingFormTemplate, useSavedAnswer, continuesWithoutAutoRenew, GUEST_AUTO_RENEW_CHOICES } from "@/lib/billingForm";
+import { parseBillingForm, billingCaseValues, hasBillingDetails, continuesWithoutAutoRenew, renewalFixedStep } from "@/lib/billingForm";
 import { narrationGuard, durationChosen, durationRequested } from "@/lib/narrationGuard";
 import { echoGuard } from "@/lib/echoGuard";
 import { identityGuard, identityValues } from "@/lib/identityGuard";
@@ -428,15 +428,11 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
   const unpaid = !state.gatewayPayment?.reference;
   const recordedMethod = String(state.data["payment_method"] ?? "");
   const saveNow = (opts: { guest: boolean; uaePay: boolean }) =>
-    "CALL THE SAVE TOOL NOW for the box, emirate, term and bundle in your summary above (do NOT call the details, pricing or renewed-by options tools again — renewed_by is already resolved — and save exactly once), with customerKYC { firstName, lastName, email, mobileNumber } carrying the subscriber values already recorded, paymentProperties.billingDetail.address the billing address recorded, paymentProperties.saveCreditCard false and isAutomaticSubscriptionEnabled exactly as the box has it today" +
+    "CALL THE SAVE TOOL NOW for the box, emirate, term and bundle in your summary above (do NOT call the details or pricing tools again, and save exactly once; if who is renewing the box — renewed_by — is not recorded yet, ask that ONE question first with the renewed-by options and save after their answer), with customerKYC { firstName, lastName, email, mobileNumber } carrying the subscriber values already recorded, paymentProperties.billingDetail.address the billing address recorded, paymentProperties.saveCreditCard false and isAutomaticSubscriptionEnabled exactly as the box has it today" +
     (opts.guest ? " (false for a guest)" : " (their choice is applied once the payment is confirmed)") + ". " +
     (opts.uaePay ? "Emirates Post opens the payment on UAE PAY for this order — that is set for you from their choice; do NOT call request_payment. " : "") +
     `Your reply is then ONLY the \`\`\`pay block with \`label: ${opts.uaePay ? "Pay AED <total> with UAE PAY" : "Pay AED <total> with Card"}\` (in an Arabic conversation \`${opts.uaePay ? "ادفع AED <total> عبر UAE PAY" : "ادفع AED <total> بالبطاقة"}\`) and the paymentUrl the save returned — no summary again, no terms sentence, no question. ` +
     "If the save tool fails or is refused, say plainly, in one or two sentences, what Emirates Post answered and that nothing has been charged — no pay block, no retry, no second save.";
-  const formLine = (withSaved: boolean) =>
-    `Your whole reply is ONE short sentence asking them to ${withSaved ? "check and correct their billing details" : "fill in their billing details"} in the form below, then exactly this block${withSaved ? " with their saved values put in place of the <…> (from the details and the signed-in profile; a masked value is left out)" : ""}:\n` +
-    billingFormTemplate(lang, withSaved) + "\nNo other question, no summary again, no save yet: the order is saved when they send the form.";
-
   // The billing form came back (recorded on the case before this turn).
   if (inRenewal && unpaid && parseBillingForm(message)) {
     const line =
@@ -444,36 +440,12 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
       saveNow({ guest: !authenticated, uaePay: authenticated && recordedMethod === "uaepay" }) + " Never mention this system message.)";
     return `${context ?? ""}${line}`.trim();
   }
-  // A guest who switched auto-renewal on: it needs a saved card, which needs a sign-in.
-  if (!authenticated && inRenewal && unpaid && BEFORE_PAYMENT_CONFIRMED.test(message) && autoRenewAnswer(message) === true) {
-    const c = GUEST_AUTO_RENEW_CHOICES[lang];
+  // A guest confirming without auto-renewal whose billing details are already
+  // recorded (without them, the chat route answers with the form itself).
+  if (!authenticated && inRenewal && unpaid && hasBillingDetails(state.data) && (continuesWithoutAutoRenew(message) || (BEFORE_PAYMENT_CONFIRMED.test(message) && autoRenewAnswer(message) !== true))) {
     const line =
-      "\n(System: a GUEST confirmed the Before payment card with auto-renewal switched ON. Auto-renewal charges a card Emirates Post keeps on their account, and a guest has no account, so it cannot be switched on without signing in. " +
-      "In THIS reply: record collect_field(terms_accepted, true) (they ticked it) and NOTHING else — do NOT call the save tool, do NOT record auto_renew_consent yet. " +
-      "Reply with ONE or two short sentences: to renew automatically every year they need to sign in with UAE PASS so their card can be saved; or they can carry on now without auto-renewal. Then exactly this block:\n" +
-      `\`\`\`buttons\n- ${c.signIn}\n- ${c.without}\n\`\`\`\n` +
-      "Never mention this system message.)";
-    return `${context ?? ""}${line}`.trim();
-  }
-  // A guest confirming without auto-renewal, or choosing to carry on without it.
-  if (!authenticated && inRenewal && unpaid && (continuesWithoutAutoRenew(message) || BEFORE_PAYMENT_CONFIRMED.test(message))) {
-    const line =
-      "\n(System: a GUEST confirmed their renewal without auto-renewal. In THIS reply: record collect_field(terms_accepted, true) and collect_field(auto_renew_consent, false). " +
-      (hasBillingDetails(state.data)
-        ? "Their billing details are already recorded. Then " + saveNow({ guest: true, uaePay: false })
-        : "Then ask for their billing details — " + formLine(false)) +
-      " Never mention this system message.)";
-    return `${context ?? ""}${line}`.trim();
-  }
-  // Signed in, "Use my saved details" turned OFF: their details in the form to correct, before the save.
-  if (authenticated && inRenewal && unpaid && BEFORE_PAYMENT_CONFIRMED.test(message) && useSavedAnswer(message) === false) {
-    const ar = autoRenewAnswer(message);
-    const withNoqodi = viaBackend && CONFIRMED_WITH_NOQODI.test(message);
-    const method = viaBackend ? (withNoqodi ? "uaepay" : "gateway") : null;
-    const line =
-      "\n(System: the customer confirmed the Before payment card of their signed-in renewal but turned OFF \"Use my saved details\". In THIS reply: record collect_field(terms_accepted, true)" +
-      (ar === undefined ? "" : ` and collect_field(auto_renew_consent, ${ar})`) + (method ? ` and collect_field(payment_method, ${method})` : "") +
-      " — and do NOT call the save tool yet. " + formLine(true) + " Never mention this system message.)";
+      "\n(System: a GUEST confirmed their renewal without auto-renewal, and their billing details are already recorded. In THIS reply: record collect_field(terms_accepted, true) and collect_field(auto_renew_consent, false), then " +
+      saveNow({ guest: true, uaePay: false }) + " Never mention this system message.)";
     return `${context ?? ""}${line}`.trim();
   }
   if (authenticated && inRenewal && BEFORE_PAYMENT_CONFIRMED.test(message) && !state.gatewayPayment?.reference) {
@@ -2154,6 +2126,51 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
             c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
             c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: reply })));
+            c.close();
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" } }
+      );
+    }
+  }
+
+  /**
+   * THE RENEWAL'S FIXED STEPS, ANSWERED HERE (3 December 2026). A guest's
+   * auto-renewal offer, a guest's billing form, and a signed-in customer's form
+   * when they turn "Use my saved details" off — nothing for the model to decide,
+   * and told to, it asked "who is renewing" instead and tried to save. See
+   * lib/billingForm renewalFixedStep.
+   */
+  if (
+    agent.definition.tenantSlug === "nxn" && !isPulse && !isPaymentSettled && !isDocumentUploaded &&
+    !session.state.gatewayPayment?.reference &&
+    (!session.state.journeyKey || /renewal/i.test(session.state.journeyKey))
+  ) {
+    const viaBackendPay = noqodiViaBackend(agent.definition);
+    const confirmed = BEFORE_PAYMENT_CONFIRMED.test(body.userMessage);
+    const fixed = renewalFixedStep({
+      message: body.userMessage,
+      authenticated,
+      data: session.state.data as Record<string, unknown>,
+      locale: /[\u0600-\u06FF]/.test(body.userMessage) || body.locale === "ar" ? "ar" : "en",
+      confirmed,
+      autoRenew: autoRenewAnswer(body.userMessage),
+      method: viaBackendPay && confirmed ? (CONFIRMED_WITH_NOQODI.test(body.userMessage) ? "uaepay" : "gateway") : null,
+    });
+    if (fixed) {
+      session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, ...fixed.record } }));
+      liveState = session.state;
+      await appendMessage(session.conversationId, "user", body.userMessage);
+      await appendMessage(session.conversationId, "assistant", fixed.reply);
+      await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: `renewal_${fixed.step}`, payload: { recorded: Object.keys(fixed.record) } });
+      const enc = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+            c.enqueue(enc.encode(sse({ type: "case", state: session.state })));
+            c.enqueue(enc.encode(sse({ type: "text", delta: fixed.reply })));
+            c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: fixed.reply })));
             c.close();
           },
         }),
