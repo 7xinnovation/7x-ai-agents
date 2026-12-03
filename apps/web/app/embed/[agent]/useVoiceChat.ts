@@ -1053,6 +1053,23 @@ export function useVoiceChat(opts: {
       return "unavailable";
     }
 
+    /**
+     * WHAT WAS ACTUALLY SAID, FOR THE ECHO CHECK (3 December 2026).
+     *
+     * Arabic is rewritten into Emirati dialect before it is spoken, and the
+     * barge-in check was comparing what the microphone heard with the text on
+     * the screen. "أي خدمة تحتاج؟" is spoken as "شو تبا؟" — no word in common —
+     * so Mira's own voice, heard back, was taken for the customer interrupting,
+     * and the reply was cut off at that sentence every time. The words the
+     * speak route really used (X-Voice-Spoken) are added to what she is saying.
+     */
+    const said = resp.headers.get("X-Voice-Spoken");
+    if (said) {
+      let decoded = "";
+      try { decoded = decodeURIComponent(said); } catch { decoded = said.replace(/%[0-9A-F]{0,2}$/i, ""); try { decoded = decodeURIComponent(decoded); } catch { decoded = ""; } }
+      if (decoded && !spokenTextRef.current.includes(decoded)) spokenTextRef.current = `${spokenTextRef.current} ${forSpeech(decoded, "ar")}`.trim();
+    }
+
     const reader = resp.body.getReader();
     let carry: Uint8Array | null = null;
     let played = false;

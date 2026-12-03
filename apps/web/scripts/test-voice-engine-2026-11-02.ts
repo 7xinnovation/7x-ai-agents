@@ -180,6 +180,19 @@ console.log("\nListening on EchoNova (3 Dec 2026)");
   check("the page sends WAV, or the original if it cannot convert", /const upload = \(await toWav16k\(blob\)\) \?\? blob;/.test(hook));
 }
 
+console.log("\nThe echo check knows the Emirati words actually spoken (3 Dec 2026)");
+{
+  const onScreen = forSpeech("يسعدني مساعدتك. أي خدمة تحتاج؟", "ar");
+  // The rewrite varies by call; a few words longer than "شو تبا؟" is enough.
+  const rewrite = "شو الخدمة اللي تباها؟";
+  check("before: Mira's own rewritten sentence, heard back, was taken for the customer (the cut-off)", heardTheCustomer("شو الخدمة اللي تباها", onScreen));
+  const withSaid = `${onScreen} ${forSpeech(rewrite, "ar")}`;
+  check("after: with the words actually spoken added, it is her own voice", !heardTheCustomer("شو الخدمة اللي تباها", withSaid));
+  check("…and a real interruption is still the customer", heardTheCustomer("لحظة من فضلك أبا أغير الإمارة", withSaid));
+  const hook = src("../app/embed/[agent]/useVoiceChat.ts");
+  check("the hook adds X-Voice-Spoken to what she is saying", /resp\.headers\.get\("X-Voice-Spoken"\)[\s\S]{0,500}spokenTextRef\.current = `\$\{spokenTextRef\.current\} \$\{forSpeech\(decoded, "ar"\)\}`/.test(hook));
+}
+
 console.log("\nThe speak route");
 {
   const route = src("../app/api/nxn/voice/speak/route.ts");
