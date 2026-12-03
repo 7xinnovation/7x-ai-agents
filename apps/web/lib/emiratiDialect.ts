@@ -73,7 +73,16 @@ export function keepsTheFacts(src: string, out: string): boolean {
   if (!out.trim()) return false;
   for (const d of digits(src)) if (!out.includes(d)) return false;
   for (const w of latin(src)) if (!out.includes(w)) return false;
-  if (arabicLetters(out) < arabicLetters(src) / 2) return false;
+  /**
+   * NOTHING DROPPED (3 December 2026). "أي خدمة تحتاج؟" came back "شو تبا؟" —
+   * "what do you want?" — and was spoken that way every time: the customer
+   * heard half a sentence and took it for the voice cutting out. Half the
+   * letters was the old floor; a rewrite now keeps at least 70% of them and
+   * loses at most one word, or the sentence is spoken as written.
+   */
+  if (arabicLetters(out) < arabicLetters(src) * 0.7) return false;
+  const words = (x: string) => x.split(/\s+/).filter((w) => /[\u0600-\u06FF]/.test(w)).length;
+  if (words(out) < words(src) - 1) return false;
   if (out.length > src.length * 2 + 40) return false;
   return true;
 }
@@ -92,6 +101,7 @@ export const DIALECT_INSTRUCTION =
   "- If the sentence is already Emirati, or is only a number or a name, return it unchanged.\n" +
   "Examples:\n" +
   "كيف يمكنني مساعدتك اليوم؟ → شو أقدر أساعدك اليوم؟\n" +
+  "أي خدمة تحتاج؟ → أي خدمة تبا؟\n" +
   "هل ترغب بتجديده الآن؟ → تبا تجدده الحين؟\n" +
   "يمكنك الدفع بالبطاقة المحفوظة أو عبر Noqodi. → تقدر تدفع بالبطاقة المحفوظة أو عن طريق Noqodi.\n" +
   "هل ترغب في إضافة خدمة MyHome لتوصيل البريد إلى منزلك مقابل 300 درهم سنوياً؟ → تبا نضيف لك خدمة MyHome عشان نوصّل لك البريد لبيتك بـ 300 درهم في السنة؟\n" +

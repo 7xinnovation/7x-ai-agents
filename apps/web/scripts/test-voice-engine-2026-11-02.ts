@@ -138,6 +138,8 @@ console.log("\nArabic is Emirati, spoken by EchoNova");
   check("a Saudi form is flagged, an Emirati sentence is not", notEmirati("تبي تجدده؟").join() === "تبي" && notEmirati("تبا تجدده الحين؟ هلا وغلا").length === 0);
   check("a word inside another word is left alone", fixDialect("هكذا") === "هكذا" && notEmirati("مرة ثانية").length === 0);
   check("the facts must survive: numbers and Latin names", keepsTheFacts("رسوم MyBox هي 695 درهم", "رسوم MyBox ستمية وخمسة وتسعين درهم") === false && keepsTheFacts("رسوم MyBox هي 695 درهم", "رسوم MyBox 695 درهم الحين") === true);
+  check("a rewrite that drops words is refused: 'أي خدمة تحتاج؟' is not 'شو تبا؟' (heard as the voice cutting out, 3 Dec)", keepsTheFacts("أي خدمة تحتاج؟", "شو تبا؟") === false && keepsTheFacts("أي خدمة تحتاج؟", "أي خدمة تبا؟") === true && keepsTheFacts("هل ترغب بتجديده الآن؟", "تبا تجدده الحين؟") === true);
+  check("the rewrite is shown that sentence as an example", /أي خدمة تحتاج؟ → أي خدمة تبا؟/.test(DIALECT_INSTRUCTION));
   check("a rewrite that is not Arabic any more, or has grown into a speech, is refused", keepsTheFacts("رسوم التجديد 695 درهم", "renewal fee 695") === false && keepsTheFacts("زين", "زين ".repeat(40)) === false);
   check("the prompt names the dialect, the blocklist and the name ميره", /EMIRATI, NOT SAUDI/.test(DIALECT_INSTRUCTION) && /NEVER use: تبي/.test(DIALECT_INSTRUCTION) && /ميره — never ميرا/.test(DIALECT_INSTRUCTION));
   check("the default Arabic voice is an Emirati woman, English a woman too", ECHONOVA_DEFAULT_VOICES.ar.name.startsWith("ae_") && echonovaVoiceFor("ar", {}) === ECHONOVA_DEFAULT_VOICES.ar.id && echonovaVoiceFor("en", {}) === ECHONOVA_DEFAULT_VOICES.en.id);
