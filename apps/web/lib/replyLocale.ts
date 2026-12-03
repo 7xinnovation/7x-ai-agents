@@ -125,3 +125,23 @@ export function historyLocale(
   if (ratio >= 0.5) return "ar";
   return ratio === 0 ? "en" : null;
 }
+
+/**
+ * The language a message ASKS for, or null: "can you speak Arabic?",
+ * "بالإنجليزي لو سمحت". Asking names a language; it does not write in it.
+ *
+ * 3 December 2026, Emirates Post's tester: asked in English whether Mira could
+ * speak Arabic, Mira answered in Arabic and the voice spoke Arabic — and the
+ * text was immediately translated back into English, because the page was
+ * still English (only the language a message is WRITTEN in moved it) and the
+ * page translates other-language messages for display. The chat route now
+ * moves the page when the reply is in the language that was asked for.
+ */
+export function askedLanguage(text: string | undefined | null): "en" | "ar" | null {
+  const t = String(text ?? "").toLowerCase();
+  const ar = /\barabic\b|عربي|العربية|بالعربي/.test(t);
+  const en = /\benglish\b|انجليزي|إنجليزي|الانجليزية|الإنجليزية|بالانجليزي|بالإنجليزي/.test(t);
+  if (ar && !en) return "ar";
+  if (en && !ar) return "en";
+  return null;
+}

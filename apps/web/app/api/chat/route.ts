@@ -79,7 +79,7 @@ import { epglDocumentLabels } from "@/lib/epglDocumentLabel";
 import { NAME_CONFLICT_DOC_KEY, withPartnerTypes } from "@/lib/docIdentity";
 import { findBlocked, type BlockedMatch } from "@/lib/blocklist";
 import { promisesMapWithout, locateBlock, addressAlreadyKnown, mapOfferGuard, linkGuard, arabicLinks } from "@/lib/locateGuard";
-import { messageLocale, historyLocale } from "@/lib/replyLocale";
+import { messageLocale, historyLocale, askedLanguage } from "@/lib/replyLocale";
 import { parseBillingForm, billingCaseValues, hasBillingDetails, continuesWithoutAutoRenew, renewalFixedStep, SIGNIN_FOR_AUTO_RENEW } from "@/lib/billingForm";
 import { narrationGuard, durationChosen, durationRequested } from "@/lib/narrationGuard";
 import { echoGuard } from "@/lib/echoGuard";
@@ -1096,7 +1096,8 @@ async function masterTurn(req: NextRequest, body: ChatBody, master: LoadedAgent)
     // in the language the customer wrote or spoke in, switching the page to
     // it as every service agent does (3 Dec 2026: Arabic to an English page
     // was answered in English), and returning a greeting first.
-    const spoken = messageLocale(body.userMessage);
+    // …or the language they asked for ("Can you speak Arabic?", 3 Dec 2026).
+    const spoken = askedLanguage(body.userMessage) ?? messageLocale(body.userMessage);
     const replyIn = (spoken ?? body.locale) as typeof body.locale;
     const reply = whichService(def, replyIn, isGreeting(body.userMessage));
     const enc = new TextEncoder();
@@ -5563,6 +5564,18 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           await emitEvent({ type: "journey.started", ...a, customerType: cust, language: body.locale, journeyType: finalState.journeyKey, attributes: { journey: finalState.journeyKey } });
         }
 
+        /**
+         * THE PAGE FOLLOWS A LANGUAGE THE CUSTOMER ASKED FOR (3 Dec 2026). "Can
+         * you speak Arabic?" is English, so the switch above left the page in
+         * English; the Arabic reply was then shown translated back into English
+         * while the voice spoke Arabic. When the reply is in the language they
+         * asked for, the page moves to it. See lib/replyLocale askedLanguage.
+         */
+        if (!isPulse && !isPaymentSettled && !isDocumentUploaded) {
+          const asked = askedLanguage(body.userMessage);
+          const pageNow = messageLocale(body.userMessage) ?? body.locale;
+          if (asked && asked !== pageNow && messageLocale(finalText) === asked) send({ type: "locale", locale: asked });
+        }
         await appendMessage(session.conversationId, "assistant", finalText);
         // A hold issued this turn belongs to the case, not to this request.
         const offeredNow = apiTools.getOfferedBoxIds();
