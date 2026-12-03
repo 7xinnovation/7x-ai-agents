@@ -20,6 +20,7 @@ import {
   needsRouter,
   delegateBrief,
   whichService,
+  isGreeting,
   delegateOpening,
   SWITCH_CONFIDENCE,
   type RouteInput,
@@ -168,6 +169,17 @@ check(
   const src = (await import("node:fs")).readFileSync(new URL("../lib/masterAgent.ts", import.meta.url), "utf8");
   check("the router is told a one-word service name, in either language, is that service", /however short — even a single word or a fragment heard by voice, in English or Arabic/.test(src) && /صندوق/.test(src) && /رخصة/.test(src));
   check("...and that only greetings, small talk or a both-or-neither message are unclear", /Answer "unclear" only for a greeting, small talk, or a message that fits both specialists or neither/.test(src));
+}
+
+{
+  // 3 Dec 2026: "سلام كيف حالك" to ep-master was answered "Happy to help. Which service do you need?" in English.
+  for (const g of ["hey how are you", "Hi, how are you?", "hello", "سلام كيف حالك", "سلام، كيفك؟", "هلا شحالك", "السلام عليكم", "مرحبا"]) check(`a greeting: ${g}`, isGreeting(g));
+  for (const n of ["I want to renew my PO box", "how much is a licence", "صندوق", "أبا أجدد صندوقي", "this is a long message that mentions hello somewhere in the middle of a question about fees"]) check(`not a greeting: ${n}`, !isGreeting(n));
+  const m = { delegates: [{ slug: "nxn-dialog", label: { en: "PO Boxes", ar: "صناديق البريد" } }, { slug: "epgl-dialog", label: { en: "Postal licences", ar: "التراخيص البريدية" } }] } as unknown as AgentDefinition;
+  check("a greeting is returned, in Arabic, before Arabic buttons", whichService(m, "ar", true).startsWith("أهلاً وسهلاً! أنا بخير") && whichService(m, "ar", true).includes("- صناديق البريد"));
+  check("no greeting, the plain question", whichService(m, "en").startsWith("Happy to help. Which service do you need?"));
+  const route = (await import("node:fs")).readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
+  check("the master's own reply is in the language the customer used, and switches the page", /const replyIn = \(spoken \?\? body\.locale\)/.test(route) && /whichService\(def, replyIn, isGreeting\(body\.userMessage\)\)/.test(route) && /if \(spoken && spoken !== body\.locale\) c\.enqueue\(enc\.encode\(sse\(\{ type: "locale", locale: spoken \}\)\)\)/.test(route));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

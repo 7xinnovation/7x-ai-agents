@@ -270,10 +270,30 @@ export async function lastReplyIn(conversationId: string | undefined): Promise<s
   return row?.content ?? null;
 }
 
+/**
+ * A greeting or "how are you", in English or Arabic (Gulf forms included).
+ *
+ * 3 December 2026, staging: "سلام كيف حالك" to ep-master got "Happy to help.
+ * Which service do you need?" — in English — while nxn-dialog and epgl-dialog,
+ * asked the same, said they were well and asked how they could help. The
+ * master now answers a greeting like they do, before the service buttons.
+ */
+export function isGreeting(message: string): boolean {
+  const t = message.trim().toLowerCase();
+  if (!t || t.length > 80) return false;
+  return /^(hi|hey|hello|hiya|good (morning|afternoon|evening)|salam|salaam|marhaba|assalam)\b/.test(t) ||
+    /\bhow are you\b|\bhow('s| is) it going\b/.test(t) ||
+    /(^|\s)(سلام|السلام عليكم|مرحبا|مرحباً|أهلا|أهلاً|اهلا|هلا|هلا والله|صباح الخير|مساء الخير)(\s|،|,|!|؟|\?|$)/.test(t) ||
+    /كيف حالك|كيفك|شحالك|شلونك|كيف الحال/.test(t);
+}
+
 /** The master's own reply when it cannot tell which service is wanted: one line and a button per service. */
-export function whichService(master: AgentDefinition, locale: Locale): string {
-  const ask =
-    locale === "ar"
+export function whichService(master: AgentDefinition, locale: Locale, greeted = false): string {
+  const ask = greeted
+    ? locale === "ar"
+      ? "أهلاً وسهلاً! أنا بخير، شكراً لك. كيف أقدر أساعدك اليوم؟"
+      : "Hello! I'm well, thank you. How can I help you today?"
+    : locale === "ar"
       ? "يسعدني مساعدتك. أي خدمة تحتاج؟"
       : "Happy to help. Which service do you need?";
   const buttons = (master.delegates ?? []).map((d) => `- ${tr(d.label, locale)}`).join("\n");

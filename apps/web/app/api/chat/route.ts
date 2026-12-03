@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { getDb, payments, documents as documentsTable, documentBlobs } from "@dialog/db";
 import { and, desc, eq } from "drizzle-orm";
 import { getAgentBySlug, getAgentById, type LoadedAgent } from "@/lib/agents";
-import { isMaster, delegateSlugs, delegateOf, lastReplyIn, routeTurn, whichService, delegateOpening } from "@/lib/masterAgent";
+import { isMaster, delegateSlugs, delegateOf, lastReplyIn, routeTurn, whichService, delegateOpening, isGreeting } from "@/lib/masterAgent";
 import { ensureAdapters } from "@/lib/registry";
 import {
   HALL_ACCEPTED_KEY,
@@ -1037,13 +1037,19 @@ async function masterTurn(req: NextRequest, body: ChatBody, master: LoadedAgent)
 
   const target = decision.target && loaded[decision.target] ? decision.target : null;
   if (!target) {
-    // Not sure which service: the master asks, with a button per service.
-    const reply = whichService(def, body.locale);
+    // Not sure which service: the master asks, with a button per service —
+    // in the language the customer wrote or spoke in, switching the page to
+    // it as every service agent does (3 Dec 2026: Arabic to an English page
+    // was answered in English), and returning a greeting first.
+    const spoken = messageLocale(body.userMessage);
+    const replyIn = (spoken ?? body.locale) as typeof body.locale;
+    const reply = whichService(def, replyIn, isGreeting(body.userMessage));
     const enc = new TextEncoder();
     return new Response(
       new ReadableStream({
         start(c) {
           c.enqueue(enc.encode(sse({ type: "agent", agentSlug: null, master: def.slug })));
+          if (spoken && spoken !== body.locale) c.enqueue(enc.encode(sse({ type: "locale", locale: spoken })));
           c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
           c.enqueue(enc.encode(sse({ type: "done", message: reply })));
           c.close();
