@@ -291,6 +291,11 @@ function latinToTranslate(text: string): string {
     .replace(/\b(AED|UAE\s*PASS|UAE\s*PAY|MyBox|MyHome|Mira|Emirates Post|EPGL|SME|CEP|PO|P\.O\.|OK)\b/gi, "");
 }
 
+/** The translation cache key: the target language and the message's own text — never its position. */
+export function xlateKey(locale: string, content: string): string {
+  return `${locale}\u0000${content}`;
+}
+
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2}))?/;
 export function displayValue(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -707,7 +712,16 @@ export function Experience({
   const [locale, setLocale] = useState<Locale>(initialLocale);
   // On a language switch, the messages already on screen are translated into the
   // new language too (display-only, best-effort) so the whole conversation
-  // follows — keyed by `${index}:${locale}`, original kept for switching back.
+  // follows — keyed by locale AND the message's own text (xlateKey), original
+  // kept for switching back.
+  //
+  // NOT BY POSITION (3 Dec 2026). The key was `${index}:${locale}`; when the
+  // list shifted (a re-login, a restored conversation), every bubble showed its
+  // NEIGHBOUR's translation: Mira's reply, raw ```buttons and all, in the
+  // customer's bubble, and the customer's "السلام عليكم" in Mira's, while the
+  // voice read the real reply. Since 1 Dec every message sent is recorded, so
+  // it showed on every shift. Keyed by text, a translation can only ever be
+  // shown on the message it was made from.
   const [xlate, setXlate] = useState<Record<string, string>>({});
   const xlateInflight = useRef<Set<string>>(new Set());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -3086,10 +3100,10 @@ export function Experience({
     if (streaming) return;
     const wantArabic = locale === "ar";
     const batch: { key: string; text: string }[] = [];
-    messages.forEach((m, i) => {
+    messages.forEach((m) => {
       const text = m.content?.trim();
       if (!text) return;
-      const key = `${i}:${locale}`;
+      const key = xlateKey(locale, m.content);
       if (key in xlate || xlateInflight.current.has(key)) return;
       // Translate anything carrying words in the OTHER language, so a mixed
       // message (Arabic prose with English card labels, or vice versa) is fully
@@ -3136,7 +3150,7 @@ export function Experience({
 
   /** The message text to show now: a translation for the current locale if one
    *  has been fetched, otherwise the original as sent. */
-  const displayContent = useCallback((i: number, m: ChatMessage) => xlate[`${i}:${locale}`] ?? m.content, [xlate, locale]);
+  const displayContent = useCallback((_i: number, m: ChatMessage) => xlate[xlateKey(locale, m.content)] ?? m.content, [xlate, locale]);
 
   // Tap-to-select: clicking an option card sends its title as the customer's
   // choice, so they can pick without typing. Ignored while a turn is streaming.
