@@ -85,3 +85,19 @@ export function echonovaChunks(text: string, max = ECHONOVA_MAX_CHARS): string[]
   flush();
   return out;
 }
+
+/**
+ * Which voice a sentence needs: Arabic when most of its letters are Arabic,
+ * English when it has letters and none of them are, else the page's language.
+ * "صندوقك MyBox جاهز" is Arabic; "AED 695" with nothing else is the page's.
+ */
+export function spokenLocale(text: string, fallback: "en" | "ar"): "en" | "ar" {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const arabic = text.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g)?.length ?? 0;
+  if (!letters) return fallback;
+  if (arabic / letters >= 0.4) return "ar";
+  const latinWords = text.match(/[A-Za-z]{2,}/g) ?? [];
+  if (!arabic && latinWords.length >= 2) return "en";
+  if (!arabic && latinWords.some((w) => w.length >= 4 && !/^(AED|PASS|MyBox|MyHome|Mira|EPGL)$/i.test(w))) return "en";
+  return fallback;
+}

@@ -23,7 +23,9 @@ import {
 import { speechUrl, ssmlFor, voiceFor, speechTimeoutMs, DEFAULT_VOICES, escapeXml } from "../lib/azureSpeech";
 import { engineFor, engineOrder, emiratiDialectOn } from "../lib/voiceEngines";
 import { fixDialect, notEmirati, keepsTheFacts, DIALECT_INSTRUCTION } from "../lib/emiratiDialect";
-import { echonovaChunks, echonovaVoiceFor, forEchoNova, ECHONOVA_DEFAULT_VOICES } from "../lib/echonovaVoice";
+import { echonovaChunks, echonovaVoiceFor, forEchoNova, ECHONOVA_DEFAULT_VOICES, spokenLocale } from "../lib/echonovaVoice";
+import { ECHONOVA_STT_TERMS } from "../lib/echonovaStt";
+import { encodeWav16 } from "../app/embed/[agent]/useVoiceChat";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (p: string) => readFileSync(resolve(here, p), "utf8");
@@ -148,6 +150,34 @@ console.log("\nArabic is Emirati, spoken by EchoNova");
   const word = "a".repeat(1200);
   check("even one unbroken run longer than the limit is cut", echonovaChunks(word).every((p) => p.length <= 500) && echonovaChunks(word).join("") === word);
   check("a short text is one piece", echonovaChunks("Hello there. How are you?").join("|") === "Hello there. How are you?");
+}
+
+console.log("\nSwitching language mid-conversation (3 Dec 2026)");
+{
+  check("an Arabic sentence on an English page gets the Arabic voice", spokenLocale("تم تجديد صندوقك لمدة سنة.", "en") === "ar");
+  check("an English sentence on an Arabic page gets the English voice", spokenLocale("Your PO Box is renewed for one year.", "ar") === "en");
+  check("Arabic with a brand name in it is still Arabic", spokenLocale("صندوقك MyBox جاهز", "en") === "ar");
+  check("nothing to go by: the page decides", spokenLocale("695", "ar") === "ar" && spokenLocale("AED 695", "ar") === "ar" && spokenLocale("— !", "en") === "en");
+  check("one real English word is English", spokenLocale("Thanks!", "ar") === "en");
+  const route = src("../app/api/nxn/voice/speak/route.ts");
+  check("the speak route picks the voice from the text", /locale = spokenLocale\(text, locale\);/.test(route));
+}
+
+console.log("\nListening on EchoNova (3 Dec 2026)");
+{
+  const tr = src("../app/api/nxn/voice/transcribe/route.ts");
+  const stt = src("../lib/echonovaStt.ts");
+  check("EchoNova listens first, Azure is the fallback, VOICE_STT_ENGINE=azure keeps Azure first", /if \(ECHONOVA_KEY && \(process\.env\.VOICE_STT_ENGINE \?\? "echonova"\)/.test(tr) && /"X-Transcribe-Engine": "echonova"/.test(tr) && /"X-Transcribe-Engine": "azure"/.test(tr));
+  check("language is detected, never taken from the page", /form\.append\("language", "auto"\)/.test(stt));
+  check("the corrected text is used, not the raw one", /terminology\?\.corrected \?\? j\.data\.transcription/.test(stt));
+  const terms = JSON.stringify(ECHONOVA_STT_TERMS);
+  check("the mishearings measured on 3 Dec are forced back", /Poe boxes/.test(terms) && /Sandoog/.test(terms) && /Sunduk/.test(terms));
+  check("within EchoNova's limits: at most 500 terms, 10 variants each, 100 characters", ECHONOVA_STT_TERMS.length <= 500 && ECHONOVA_STT_TERMS.every((k) => typeof k === "string" ? k.length <= 100 : k.term.length <= 100 && (k.variants ?? []).length <= 10 && (k.variants ?? []).every((v) => v.length <= 100)));
+  const wav = new DataView(encodeWav16(new Float32Array([0, 1, -1, 0.5]), 16000));
+  const tag = (o: number) => String.fromCharCode(wav.getUint8(o), wav.getUint8(o + 1), wav.getUint8(o + 2), wav.getUint8(o + 3));
+  check("the page's WAV is RIFF/WAVE, PCM16 mono 16 kHz, samples clipped", tag(0) === "RIFF" && tag(8) === "WAVE" && wav.getUint16(22, true) === 1 && wav.getUint32(24, true) === 16000 && wav.getUint16(34, true) === 16 && wav.getInt16(46, true) === 32767 && wav.getInt16(48, true) === -32768 && wav.byteLength === 44 + 8);
+  const hook = src("../app/embed/[agent]/useVoiceChat.ts");
+  check("the page sends WAV, or the original if it cannot convert", /const upload = \(await toWav16k\(blob\)\) \?\? blob;/.test(hook));
 }
 
 console.log("\nThe speak route");

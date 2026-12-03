@@ -376,6 +376,55 @@ export function nearStep(state: NearState, rms: number): { state: NearState; nea
 /** How long after Mira's last word the microphone opens: her tail is not the customer. */
 const REOPEN_MS = 300;
 
+/**
+ * A recording as 16 kHz mono 16-bit WAV (3 December 2026).
+ *
+ * Chrome records WebM and Safari MP4; EchoNova, which now listens first, lists
+ * WAV, FLAC, OGG and MP3 as what it decodes and asks for anything else to be
+ * tested before it is relied on. So the page decodes what it recorded and
+ * sends WAV — which Azure, the fallback, takes as well. 16 kHz is what
+ * EchoNova resamples to anyway; a 15-second turn is under half a megabyte.
+ * Any failure returns null and the original recording is sent.
+ */
+export function encodeWav16(samples: Float32Array, rate: number): ArrayBuffer {
+  const out = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(out);
+  const str = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data");
+  v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]!));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return out;
+}
+
+async function toWav16k(blob: Blob): Promise<Blob | null> {
+  try {
+    if (/wav/.test(blob.type)) return blob;
+    const OAC: any = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+    if (!OAC) return null;
+    const bytes = await blob.arrayBuffer();
+    // decodeAudioData resamples to the context's rate: 16 kHz here.
+    const ctx = new OAC(1, 1, 16000);
+    const decoded: AudioBuffer = await new Promise((res, rej) => {
+      const p = ctx.decodeAudioData(bytes, res, rej);
+      if (p && typeof p.then === "function") p.then(res, rej);
+    });
+    const n = decoded.length;
+    const mono = new Float32Array(n);
+    for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+      const d = decoded.getChannelData(ch);
+      for (let i = 0; i < n; i++) mono[i]! += d[i]! / decoded.numberOfChannels;
+    }
+    return new Blob([encodeWav16(mono, decoded.sampleRate)], { type: "audio/wav" });
+  } catch {
+    return null;
+  }
+}
+
 function pickMime(): string {
   const MR = typeof window !== "undefined" ? (window as any).MediaRecorder : undefined;
   if (!MR?.isTypeSupported) return "";
@@ -773,7 +822,8 @@ export function useVoiceChat(opts: {
       let tentative = "";
       if (blob && blob.size > 1400) {
         try {
-          const r = await fetch(`/api/nxn/voice/transcribe?lang=${localeRef.current === "ar" ? "ar" : "en"}`, { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
+          const upload = (await toWav16k(blob)) ?? blob;
+          const r = await fetch(`/api/nxn/voice/transcribe?lang=${localeRef.current === "ar" ? "ar" : "en"}`, { method: "POST", headers: { "Content-Type": upload.type || "audio/webm" }, body: upload });
           if (r.ok) {
             const j = await r.json();
             text = (j?.text ?? "").trim();

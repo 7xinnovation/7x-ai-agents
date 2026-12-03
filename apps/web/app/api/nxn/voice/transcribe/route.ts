@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { log } from "@/lib/logger";
 import { judge, vocabularyPrompt } from "@/lib/transcribeGate";
+import { echonovaTranscribe } from "@/lib/echonovaStt";
 
 export const runtime = "nodejs";
 
@@ -24,21 +25,39 @@ export const runtime = "nodejs";
  *
  * Requires a `gpt-4o-transcribe` (or whisper) deployment on the resource; set
  * AZURE_TRANSCRIBE_DEPLOYMENT if it's named differently.
+ *
+ * ECHONOVA LISTENS FIRST (3 December 2026). With ECHONOVA_API_KEY set, each
+ * recording goes to EchoNova first (lib/echonovaStt: language=auto, our terms
+ * and their known mishearings), and to Azure only if EchoNova fails.
+ * VOICE_STT_ENGINE=azure keeps Azure first. EchoNova gives no token
+ * confidences, so its transcript is not judged; it is given no hint to echo,
+ * and the page never sends a recording the meter heard nobody in.
+ * `X-Transcribe-Engine` says which one heard it.
  */
+const ECHONOVA_KEY = process.env.ECHONOVA_API_KEY;
 const DEPLOYMENT = process.env.AZURE_TRANSCRIBE_DEPLOYMENT || "gpt-4o-transcribe";
 const API_VERSION = process.env.AZURE_TRANSCRIBE_API_VERSION || "2025-01-01-preview";
 
 export async function POST(req: NextRequest) {
   const endpoint = process.env.AZURE_REALTIME_ENDPOINT; // same AI Foundry resource
   const key = process.env.AZURE_REALTIME_KEY;
-  if (!endpoint || !key) return NextResponse.json({ error: "not_configured" }, { status: 501 });
+  if ((!endpoint || !key) && !ECHONOVA_KEY) return NextResponse.json({ error: "not_configured" }, { status: 501 });
 
   const locale: "en" | "ar" = req.nextUrl.searchParams.get("lang") === "ar" ? "ar" : "en";
   const buf = await req.arrayBuffer();
   if (!buf.byteLength) return NextResponse.json({ error: "empty_audio" }, { status: 400 });
   const contentType = req.headers.get("content-type") || "audio/webm";
+
+  if (ECHONOVA_KEY && (process.env.VOICE_STT_ENGINE ?? "echonova").trim().toLowerCase() !== "azure") {
+    const heard = await echonovaTranscribe(buf, contentType, ECHONOVA_KEY);
+    if (typeof heard !== "string") {
+      return NextResponse.json({ text: heard.text }, { headers: { "X-Transcribe-Engine": "echonova", ...(heard.language ? { "X-Transcribe-Language": heard.language } : {}) } });
+    }
+    log.error("voice_transcribe_failed", new Error(heard), { engine: "echonova", bytes: buf.byteLength, contentType });
+  }
   const ext = contentType.includes("wav") ? "wav" : contentType.includes("ogg") ? "ogg" : contentType.includes("mp4") || contentType.includes("mp4a") ? "mp4" : "webm";
 
+  if (!endpoint || !key) return NextResponse.json({ error: "transcribe_failed", detail: "echonova failed and azure is not configured" }, { status: 502 });
   try {
     const form = new FormData();
     form.append("file", new Blob([buf], { type: contentType }), `audio.${ext}`);
@@ -71,7 +90,7 @@ export async function POST(req: NextRequest) {
       // page now prefers this tentative text whenever the customer did speak.
       return NextResponse.json({ text: "", rejected: v.reason, tentative: text }, { headers });
     }
-    return NextResponse.json({ text }, { headers });
+    return NextResponse.json({ text }, { headers: { ...headers, "X-Transcribe-Engine": "azure" } });
   } catch (e) {
     return NextResponse.json({ error: "transcribe_error", detail: e instanceof Error ? e.message : "error" }, { status: 502 });
   }

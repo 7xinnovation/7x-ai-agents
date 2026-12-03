@@ -5,6 +5,7 @@ import { ECHONOVA_TTS_URL, echonovaChunks, echonovaVoiceFor, forEchoNova } from 
 import { speechRequest, speechUrl, voiceFor, type SpeechLocale } from "@/lib/azureSpeech";
 import { engineOrder, emiratiDialectOn, parseEngine, type Engine } from "@/lib/voiceEngines";
 import { toEmirati } from "@/lib/emiratiDialect";
+import { spokenLocale } from "@/lib/echonovaVoice";
 
 export const runtime = "nodejs";
 
@@ -267,6 +268,18 @@ export async function POST(req: NextRequest) {
   }
   text = text.trim();
   if (!text) return new Response(JSON.stringify({ error: "empty" }), { status: 400 });
+  /**
+   * THE VOICE FOLLOWS THE WORDS, NOT THE PAGE (3 December 2026).
+   *
+   * Emirates Post: "if I'm speaking English and then say something in Arabic,
+   * it uses its English accent to speak Arabic and doesn't switch to Safia; if
+   * I'm speaking Arabic and switch to English, it gives me Clara but speaking in
+   * an Arabic accent." The page sends its own language with each sentence, and
+   * after a switch the reply arrives before the page has caught up. So the
+   * language of the sentence itself decides the voice; the page's is only the
+   * tie-break for text with no letters to go by.
+   */
+  locale = spokenLocale(text, locale);
   if (text.length > 4000) text = text.slice(0, 4000);
 
   // The customer reads the formal reply; in Arabic they hear an Emirati one.
