@@ -62,7 +62,7 @@ function readable(text: string): string {
         .map((l) => l.replace(/^\s*title\s*:\s*/i, "").replace(/^\s*-\s+/, "  • ").replace(/^\s*total\s*:\s*/i, "  • Total: "))
         .join("\n")
     )
-    .replace(/```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select)[ \t]*\n[\s\S]*?\n[ \t]*```/gi, "")
+    .replace(/```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select|form)[ \t]*\n[\s\S]*?\n[ \t]*```/gi, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1")
     .replace(/\n{3,}/g, "\n\n")

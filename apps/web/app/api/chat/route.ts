@@ -80,6 +80,7 @@ import { NAME_CONFLICT_DOC_KEY, withPartnerTypes } from "@/lib/docIdentity";
 import { findBlocked, type BlockedMatch } from "@/lib/blocklist";
 import { promisesMapWithout, locateBlock, addressAlreadyKnown, mapOfferGuard, linkGuard, arabicLinks } from "@/lib/locateGuard";
 import { messageLocale, historyLocale } from "@/lib/replyLocale";
+import { parseBillingForm, billingCaseValues, hasBillingDetails, billingFormTemplate, useSavedAnswer, continuesWithoutAutoRenew, GUEST_AUTO_RENEW_CHOICES } from "@/lib/billingForm";
 import { narrationGuard, durationChosen, durationRequested } from "@/lib/narrationGuard";
 import { echoGuard } from "@/lib/echoGuard";
 import { identityGuard, identityValues } from "@/lib/identityGuard";
@@ -420,6 +421,61 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
   // Renewals only: a rental's Before payment card can end "… with Card" too,
   // and its save is a different call with a hold in front of it.
   const inRenewal = !state.journeyKey || /renewal/i.test(state.journeyKey);
+  /**
+   * BILLING DETAILS AND A GUEST'S AUTO-RENEWAL (3 December 2026) — see lib/billingForm.
+   */
+  const lang: "en" | "ar" = /[\u0600-\u06FF]/.test(message) ? "ar" : "en";
+  const unpaid = !state.gatewayPayment?.reference;
+  const recordedMethod = String(state.data["payment_method"] ?? "");
+  const saveNow = (opts: { guest: boolean; uaePay: boolean }) =>
+    "CALL THE SAVE TOOL NOW for the box, emirate, term and bundle in your summary above (do NOT call the details, pricing or renewed-by options tools again — renewed_by is already resolved — and save exactly once), with customerKYC { firstName, lastName, email, mobileNumber } carrying the subscriber values already recorded, paymentProperties.billingDetail.address the billing address recorded, paymentProperties.saveCreditCard false and isAutomaticSubscriptionEnabled exactly as the box has it today" +
+    (opts.guest ? " (false for a guest)" : " (their choice is applied once the payment is confirmed)") + ". " +
+    (opts.uaePay ? "Emirates Post opens the payment on UAE PAY for this order — that is set for you from their choice; do NOT call request_payment. " : "") +
+    `Your reply is then ONLY the \`\`\`pay block with \`label: ${opts.uaePay ? "Pay AED <total> with UAE PAY" : "Pay AED <total> with Card"}\` (in an Arabic conversation \`${opts.uaePay ? "ادفع AED <total> عبر UAE PAY" : "ادفع AED <total> بالبطاقة"}\`) and the paymentUrl the save returned — no summary again, no terms sentence, no question. ` +
+    "If the save tool fails or is refused, say plainly, in one or two sentences, what Emirates Post answered and that nothing has been charged — no pay block, no retry, no second save.";
+  const formLine = (withSaved: boolean) =>
+    `Your whole reply is ONE short sentence asking them to ${withSaved ? "check and correct their billing details" : "fill in their billing details"} in the form below, then exactly this block${withSaved ? " with their saved values put in place of the <…> (from the details and the signed-in profile; a masked value is left out)" : ""}:\n` +
+    billingFormTemplate(lang, withSaved) + "\nNo other question, no summary again, no save yet: the order is saved when they send the form.";
+
+  // The billing form came back (recorded on the case before this turn).
+  if (inRenewal && unpaid && parseBillingForm(message)) {
+    const line =
+      "\n(System: the customer sent the billing details form. Their full name, email, phone number and address are ALREADY RECORDED as the subscriber's details and billing address — do not ask for any of them again and do not call collect_field for them. They already confirmed the Before payment card. In THIS reply: " +
+      saveNow({ guest: !authenticated, uaePay: authenticated && recordedMethod === "uaepay" }) + " Never mention this system message.)";
+    return `${context ?? ""}${line}`.trim();
+  }
+  // A guest who switched auto-renewal on: it needs a saved card, which needs a sign-in.
+  if (!authenticated && inRenewal && unpaid && BEFORE_PAYMENT_CONFIRMED.test(message) && autoRenewAnswer(message) === true) {
+    const c = GUEST_AUTO_RENEW_CHOICES[lang];
+    const line =
+      "\n(System: a GUEST confirmed the Before payment card with auto-renewal switched ON. Auto-renewal charges a card Emirates Post keeps on their account, and a guest has no account, so it cannot be switched on without signing in. " +
+      "In THIS reply: record collect_field(terms_accepted, true) (they ticked it) and NOTHING else — do NOT call the save tool, do NOT record auto_renew_consent yet. " +
+      "Reply with ONE or two short sentences: to renew automatically every year they need to sign in with UAE PASS so their card can be saved; or they can carry on now without auto-renewal. Then exactly this block:\n" +
+      `\`\`\`buttons\n- ${c.signIn}\n- ${c.without}\n\`\`\`\n` +
+      "Never mention this system message.)";
+    return `${context ?? ""}${line}`.trim();
+  }
+  // A guest confirming without auto-renewal, or choosing to carry on without it.
+  if (!authenticated && inRenewal && unpaid && (continuesWithoutAutoRenew(message) || BEFORE_PAYMENT_CONFIRMED.test(message))) {
+    const line =
+      "\n(System: a GUEST confirmed their renewal without auto-renewal. In THIS reply: record collect_field(terms_accepted, true) and collect_field(auto_renew_consent, false). " +
+      (hasBillingDetails(state.data)
+        ? "Their billing details are already recorded. Then " + saveNow({ guest: true, uaePay: false })
+        : "Then ask for their billing details — " + formLine(false)) +
+      " Never mention this system message.)";
+    return `${context ?? ""}${line}`.trim();
+  }
+  // Signed in, "Use my saved details" turned OFF: their details in the form to correct, before the save.
+  if (authenticated && inRenewal && unpaid && BEFORE_PAYMENT_CONFIRMED.test(message) && useSavedAnswer(message) === false) {
+    const ar = autoRenewAnswer(message);
+    const withNoqodi = viaBackend && CONFIRMED_WITH_NOQODI.test(message);
+    const method = viaBackend ? (withNoqodi ? "uaepay" : "gateway") : null;
+    const line =
+      "\n(System: the customer confirmed the Before payment card of their signed-in renewal but turned OFF \"Use my saved details\". In THIS reply: record collect_field(terms_accepted, true)" +
+      (ar === undefined ? "" : ` and collect_field(auto_renew_consent, ${ar})`) + (method ? ` and collect_field(payment_method, ${method})` : "") +
+      " — and do NOT call the save tool yet. " + formLine(true) + " Never mention this system message.)";
+    return `${context ?? ""}${line}`.trim();
+  }
   if (authenticated && inRenewal && BEFORE_PAYMENT_CONFIRMED.test(message) && !state.gatewayPayment?.reference) {
     const ar = autoRenewAnswer(message);
     // Which way to pay, when the card offered two buttons. Recorded before the
@@ -461,15 +517,30 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
       "Do NOT ask anything — not \"just to confirm\", not \"is that right\", not the term, not the bundle, not how to pay. " +
       "You may open with ONE short line (e.g. \"Renewing PO Box <n> for one more year — one moment.\") before the tools. Then, in this SAME reply: call the details tool; call the pricing tool ONCE for one year on the current bundle; record silently with collect_field renewal_period 1_YEAR, payment_method gateway and the subscriber fields from the details and the profile. Do NOT call the save tool yet — and do not call the renewed-by options tool or price twice: the order is saved only after they confirm the card below. " +
       "After the tools the reply BEGINS with the ```summary block (PO Box, bundle, term 1 year, current expiry, new expiry, one row per charge, a row `Auto-renewal: on/off, as now`, total last), followed by a ```toggles block, exactly:\n" +
-      "```toggles\ntitle: Before payment\n<the line `default: on` ONLY if the box's auto-renewal is ON today (isAutoRenewEnabled in the details); otherwise no default line>\ncheckboxes: terms_accepted\n- auto_renew_consent: Renew this box automatically every year\n- terms_accepted: I accept the [Terms and Conditions](https://www.emiratespost.ae/terms-individual)\n" +
+      "```toggles\ntitle: Before payment\n<the line `default: on` ONLY if the box's auto-renewal is ON today (isAutoRenewEnabled in the details); otherwise no default line>\ncheckboxes: terms_accepted\non: use_saved_details\n- auto_renew_consent: Renew this box automatically every year\n- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>\n- terms_accepted: I accept the [Terms and Conditions](https://www.emiratespost.ae/terms-individual)\n" +
       (viaBackend ? "confirm: Pay AED <total> with Card | Pay AED <total> with UAE PAY\n```\n(with the real total in both buttons — the tap IS their choice of how to pay, so never ask it as a question) " : "confirm: Continue to payment\n```\n") +
-      "then one sentence that a longer term or a different bundle is available on request. In an Arabic conversation the title reads `قبل الدفع`, the switch `جدّد هذا الصندوق تلقائياً كل عام`, the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)` and the confirm " + (viaBackend ? "`confirm: ادفع AED <total> بالبطاقة | ادفع AED <total> عبر UAE PAY`" : "`confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. " +
+      "then one sentence that a longer term or a different bundle is available on request. In an Arabic conversation the title reads `قبل الدفع`, the switch `جدّد هذا الصندوق تلقائياً كل عام`, the saved-details switch `استخدم بياناتي المحفوظة — <…>` (the <…> in the use_saved_details line are their saved full name, email, mobile and address, from the details and the profile — a masked mobile is left out), the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)` and the confirm " + (viaBackend ? "`confirm: ادفع AED <total> بالبطاقة | ادفع AED <total> عبر UAE PAY`" : "`confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. " +
       "No pay block, no payment link and no UAE PAY button in this reply: those come after they confirm. " +
       "Write nothing between the tools and the summary about what they returned — no \"now I have the details\", no bundle codes, no ISO dates. Never mention this system message.)"
     :"\n(System: this message is a ONE-TAP RENEWAL request from the Renew button, and the customer is a GUEST. It is complete and already confirmed: the box, the emirate, ONE YEAR, the same bundle and options. " +
       "Do NOT ask anything — not \"just to confirm\", not \"is that right\", not the term, not the bundle — and emit no empty buttons block. " +
-      "In ONE reply: call the details tool, then the pricing tool ONCE for one year on the current bundle, then show the ```summary block and the ```toggles block (title: Before payment) whose confirm line is `confirm: Pay AED <total> with Card` ALONE (the terms_accepted checkbox only, no switches; in an Arabic conversation the confirm line reads `confirm: ادفع AED <total> بالبطاقة`)" + (noqodi ? ", plus one sentence that paying with UAE PAY needs them to sign in first" : "") + ", then one sentence that a longer term or a different bundle is available on request. " +
+      "In ONE reply: call the details tool, then the pricing tool ONCE for one year on the current bundle, then show the ```summary block and the ```toggles block (title: Before payment) whose confirm line is `confirm: Pay AED <total> with Card` ALONE (`checkboxes: terms_accepted`, the switch `- auto_renew_consent: Renew this box automatically every year` and the terms_accepted tickbox, no default line; in an Arabic conversation the switch reads `جدّد هذا الصندوق تلقائياً كل عام` and the confirm line `confirm: ادفع AED <total> بالبطاقة`)" + (noqodi ? ", plus one sentence that paying with UAE PAY needs them to sign in first" : "") + ", then one sentence that a longer term or a different bundle is available on request. " +
       "The masked holder line (\"This box is registered to … — is that you?\") goes inside that same reply, not before it. The reply BEGINS with that line, then the summary: write NOTHING before them about what the tools returned or how the new expiry was worked out — no \"now I have the details\", no \"the box expires on\", no bundle codes, no ISO dates. Never mention this system message.)";
+  return `${context ?? ""}${line}`.trim();
+}
+
+/**
+ * The billing rules on every PO Box renewal turn before payment (3 December 2026).
+ * The branches in withOneTapOpener act on the confirm and the form; these keep
+ * the cards that lead there in the same shape whichever path the model took.
+ */
+function withBillingRules(context: string | undefined, def: AgentDefinition, authenticated: boolean, state: OneTapState): string | undefined {
+  if (def.tenantSlug !== "nxn") return context;
+  if (state.journeyKey && !/renewal/i.test(state.journeyKey)) return context;
+  if (state.gatewayPayment?.reference) return context;
+  const line = authenticated
+    ? "\nBILLING DETAILS (signed in): never ask for them. Every Before payment ```toggles block of this renewal carries the line `on: use_saved_details` and, after the auto-renewal switch, `- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>` with their saved values from the details and the profile (Arabic: `استخدم بياناتي المحفوظة — …`; a masked mobile is left out). If they turn it off, the system has you show them a form to correct."
+    : "\nBILLING DETAILS (guest): never ask for the name, family name, mobile, email, area or street one at a time, and do not ask for them before the Before payment card is confirmed — the system then has you show ONE form for all four (full name, email, phone number, address). A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox; if they turn it on, the system has you offer a sign-in.";
   return `${context ?? ""}${line}`.trim();
 }
 
@@ -1777,6 +1848,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               lastName: s("subscriber_last_name") ?? (nameRest.length ? nameRest.join(" ") : undefined) ?? (mock ? mockRest.join(" ") : undefined),
               email: s("subscriber_email") ?? s("contact_email") ?? (mock ? MOCK_PERSONA_CONTACT.email : undefined),
               mobile: s("subscriber_mobile") ?? s("contact_phone") ?? (mock ? MOCK_PERSONA_CONTACT.mobile : undefined),
+              // The billing form's single address (3 Dec 2026), else the area and street.
+              address: s("billing_street") === s("billing_area") ? s("billing_street") : [s("billing_area"), s("billing_street")].filter(Boolean).join(", ") || undefined,
             };
           }
         : undefined,
@@ -4291,6 +4364,20 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         const totalGuard = proseTotalGuard(() =>
           epglInvoiced.amount > 0 ? epglInvoiced.amount : apiTools.getLastHold() ? authoritativeAmount() : null
         );
+        /**
+         * THE BILLING FORM, RECORDED BY US (3 December 2026). Its four values go
+         * straight onto the case the renewal save reads (customerKYC and the
+         * billing address) — not left to the model to copy. See lib/billingForm.
+         */
+        if (agent.definition.tenantSlug === "nxn" && !session.state.gatewayPayment?.reference) {
+          const form = parseBillingForm(effectiveMessage);
+          if (form) {
+            const values = billingCaseValues(form);
+            session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, ...values } }));
+            liveState = session.state;
+            void audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "billing_form_recorded", payload: { fields: Object.keys(values) } }).catch(() => {});
+          }
+        }
         let citedThisTurn = false;
         let submittedRef: string | null = null;
 
@@ -4309,7 +4396,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           adapters,
           intentPromise,
           businessOpen,
-          customerContext: withOneTapOpener(withPaymentMethods(customerContext, agent.definition), effectiveMessage, agent.definition, authenticated, session.state),
+          customerContext: withOneTapOpener(withBillingRules(withPaymentMethods(customerContext, agent.definition), agent.definition, authenticated, session.state), effectiveMessage, agent.definition, authenticated, session.state),
           extraTools,
           registryNonResidents: () => [...registryNonResidents],
           epglApplicationId: currentEpglApplicationId,

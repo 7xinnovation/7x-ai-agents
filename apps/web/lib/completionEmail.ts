@@ -25,7 +25,7 @@ import { POSTAL_ACTIVITIES } from "./epglFields";
  */
 
 /** Fenced blocks that are chat controls: they have no meaning in an email. */
-const CONTROL_FENCE = /^[ \t]*```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select)[ \t]*$/i;
+const CONTROL_FENCE = /^[ \t]*```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select|form)[ \t]*$/i;
 const SUMMARY_FENCE = /^[ \t]*```[ \t]*summary[ \t]*$/i;
 const ANY_FENCE = /^[ \t]*```/;
 

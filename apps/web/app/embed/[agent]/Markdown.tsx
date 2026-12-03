@@ -1036,7 +1036,7 @@ function ChatSelect({
 }
 
 function ChatToggles({
-  items, title, confirmLabels, variant, defaultOn, onSelect, pickAny,
+  items, title, confirmLabels, variant, defaultOn, onSelect, pickAny, onKeys,
 }: {
   items: { key: string; label: string; variant?: "switch" | "checkbox" }[];
   title?: string;
@@ -1055,6 +1055,13 @@ function ChatToggles({
    * block, or a checkbox list whose labels acknowledge nothing.
    */
   pickAny?: boolean;
+  /**
+   * Switches that start ON by key (`on: use_saved_details`, 3 Dec 2026) — for
+   * one switch the customer is expected to keep ("Use my saved details") on a
+   * card whose other switch keeps its own default (auto-renewal, on only when
+   * the box has it today). Never a checkbox: an acknowledgment is never pre-ticked.
+   */
+  onKeys?: string[];
 }) {
   const checkbox = variant === "checkbox";
   /**
@@ -1073,9 +1080,10 @@ function ChatToggles({
   // expected to want, which they can still turn off before confirming).
   // CHECKBOXES NEVER DO: that variant is the terms-and-conditions acknowledgment,
   // and a pre-ticked acknowledgment is not an acknowledgment.
-  const [on, setOn] = React.useState<Record<string, boolean>>(() =>
-    defaultOn ? Object.fromEntries(items.filter((it) => !isCheck(it)).map((it) => [it.key, true])) : {}
-  );
+  const [on, setOn] = React.useState<Record<string, boolean>>(() => ({
+    ...(defaultOn ? Object.fromEntries(items.filter((it) => !isCheck(it)).map((it) => [it.key, true])) : {}),
+    ...Object.fromEntries(items.filter((it) => !isCheck(it) && (onKeys ?? []).includes(it.key)).map((it) => [it.key, true])),
+  }));
   if (!items.length) return null;
   const allOn = (required.length ? required : items).every((it) => on[it.key]);
   // The button is not offered until the acknowledgment is made. Disabled was not
@@ -1134,6 +1142,68 @@ function ChatToggles({
         </div>
       ) : null}
     </div>
+  );
+}
+
+interface FormField {
+  key: string;
+  label: string;
+  type: "text" | "email" | "tel";
+  value: string;
+}
+
+/**
+ * A short form (a ```form block, 3 Dec 2026) — the PO Box renewal's billing
+ * details in one go instead of six questions one at a time. Every field is
+ * required; email and phone are checked before the button is offered. On
+ * confirm it sends "<Label>: <value>" one per line, which the chat route reads
+ * and records (lib/billingForm parseBillingForm). Prefilled values (a
+ * signed-in customer's saved details) are editable.
+ */
+function ChatForm({ fields, title, confirm, onSelect, ar }: { fields: FormField[]; title?: string; confirm: string; onSelect: (text: string) => void; ar?: boolean }) {
+  const [vals, setVals] = React.useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.value])));
+  const [sent, setSent] = React.useState(false);
+  const bad = (f: FormField) => {
+    const v = (vals[f.key] ?? "").trim();
+    if (!v) return true;
+    if (f.type === "email") return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+    if (f.type === "tel") return (v.match(/\d/g) ?? []).length < 7;
+    return false;
+  };
+  const ready = fields.every((f) => !bad(f));
+  const submit = () => {
+    if (!ready || sent) return;
+    setSent(true);
+    onSelect(fields.map((f) => `${f.label}: ${(vals[f.key] ?? "").replace(/\s+/g, " ").trim()}`).join("\n"));
+  };
+  return (
+    <form
+      className="dlg-toggles dlg-form"
+      dir={ar ? "rtl" : undefined}
+      onSubmit={(e) => { e.preventDefault(); submit(); }}
+    >
+      {title ? <div className="dlg-toggles-title">{title}</div> : null}
+      {fields.map((f) => (
+        <label key={f.key} className="dlg-form-row">
+          <span className="dlg-form-label">{f.label}</span>
+          <input
+            className="dlg-form-input"
+            type={f.type}
+            inputMode={f.type === "tel" ? "tel" : f.type === "email" ? "email" : undefined}
+            autoComplete={f.key === "full_name" ? "name" : f.type === "email" ? "email" : f.type === "tel" ? "tel" : f.key === "address" ? "street-address" : undefined}
+            dir={f.type === "email" || f.type === "tel" ? "ltr" : undefined}
+            value={vals[f.key] ?? ""}
+            disabled={sent}
+            onChange={(e) => setVals((s) => ({ ...s, [f.key]: e.target.value }))}
+          />
+        </label>
+      ))}
+      {!sent ? (
+        <div className="dlg-toggles-confirms">
+          <button type="submit" className="dlg-toggles-confirm" disabled={!ready} aria-disabled={!ready}>{confirm}</button>
+        </div>
+      ) : null}
+    </form>
   );
 }
 
@@ -1385,7 +1455,7 @@ export function TypewriterMarkdown({ text, animate, onSelect, uploadCtx, locale,
  * anything but a card list that missed its newline.
  */
 const TRAILING_OPENER =
-  /^(.*\S)[ \t]+(```[ \t]*(?:cards|upload|buttons|toggles|summary|map|locate|pay|select)[ \t]*)$/;
+  /^(.*\S)[ \t]+(```[ \t]*(?:cards|upload|buttons|toggles|summary|map|locate|pay|select|form)[ \t]*)$/;
 
 export function openFencesOnTheirOwnLine(lines: string[]): string[] {
   const out: string[] = [];
@@ -1455,7 +1525,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
   while (i < lines.length) {
     const line = lines[i]!;
     // Fenced blocks: ```cards (choice cards) or ```upload (in-chat upload widget).
-    const fence = line.match(/^\s*```\s*(cards|upload|buttons|toggles|summary|map|locate|pay|select)?\s*$/);
+    const fence = line.match(/^\s*```\s*(cards|upload|buttons|toggles|summary|map|locate|pay|select|form)?\s*$/);
     if (fence) {
       const isCards = fence[1] === "cards";
       const isUpload = fence[1] === "upload";
@@ -1466,6 +1536,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
       const isLocate = fence[1] === "locate";
       const isPay = fence[1] === "pay";
       const isSelect = fence[1] === "select";
+      const isForm = fence[1] === "form";
       i++;
       const body: string[] = [];
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) { body.push(lines[i]!); i++; }
@@ -1578,6 +1649,26 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
         if (onSelect && labels.length) nodes.push(<ChatButtons key={k++} labels={labels} onSelect={onSelect} stacked={stackChoices} chosen={chosen} />);
         continue;
       }
+      if (isForm) {
+        // `title:` / `confirm:` lines, and `- key: Label | type | prefill` per field.
+        let fTitle: string | undefined;
+        let fConfirm = locale === "ar" ? "متابعة" : "Continue";
+        const fFields: FormField[] = [];
+        for (const l of body) {
+          const item = l.match(/^\s*-\s+([\w.-]+)\s*:\s*(.+?)\s*$/);
+          const meta = l.match(/^\s*(title|confirm)\s*:\s*(.+?)\s*$/i);
+          if (item) {
+            const [label, type, ...rest] = item[2]!.split("|").map((x) => x.trim());
+            const value = rest.join(" | ").trim();
+            fFields.push({ key: item[1]!.trim(), label: label || item[1]!, type: /^(email|tel|text)$/i.test(type ?? "") ? (type!.toLowerCase() as FormField["type"]) : "text", value: /^<.*>$/.test(value) ? "" : value });
+          } else if (meta) {
+            if (/^title$/i.test(meta[1]!)) fTitle = meta[2]!.trim();
+            else fConfirm = meta[2]!.trim();
+          }
+        }
+        if (onSelect && fFields.length) nodes.push(<RailItem key={k++}><ChatForm fields={fFields} title={fTitle} confirm={fConfirm} onSelect={onSelect} ar={locale === "ar"} /></RailItem>);
+        continue;
+      }
       if (isToggles) {
         // `title:` / `confirm:` / `style:` lines, and `- key: label` lines for
         // each switch. `style: checkbox` renders acknowledgment checkboxes.
@@ -1588,9 +1679,10 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
         const tItems: { key: string; label: string; variant?: "switch" | "checkbox" }[] = [];
         let tCheckKeys = new Set<string>();
         let tSelect = "";
+        let tOnKeys: string[] = [];
         for (const l of body) {
           const item = l.match(/^\s*-\s+([\w.-]+)\s*:\s*(.+?)\s*$/);
-          const meta = l.match(/^\s*(title|confirm|style|default|checkboxes|select)\s*:\s*(.+?)\s*$/i);
+          const meta = l.match(/^\s*(title|confirm|style|default|checkboxes|select|on)\s*:\s*(.+?)\s*$/i);
           if (item) tItems.push({ key: item[1]!.trim(), label: item[2]!.trim() });
           else if (meta) {
             if (/^title$/i.test(meta[1]!)) tTitle = meta[2]!.trim();
@@ -1598,6 +1690,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
             else if (/^default$/i.test(meta[1]!)) tDefaultOn = /^(on|yes|true)$/i.test(meta[2]!.trim());
             else if (/^select$/i.test(meta[1]!)) tSelect = meta[2]!.trim().toLowerCase();
             else if (/^checkboxes$/i.test(meta[1]!)) tCheckKeys = new Set(meta[2]!.split(",").map((x) => x.trim()).filter(Boolean));
+            else if (/^on$/i.test(meta[1]!)) tOnKeys = meta[2]!.split(",").map((x) => x.trim()).filter(Boolean);
             else tConfirms = meta[2]!.split("|").map((x) => x.trim()).filter(Boolean);
           }
         }
@@ -1606,7 +1699,7 @@ export function Markdown({ text, onSelect, uploadCtx, locale, stackChoices, chos
           tSelect === "any" ||
           (tSelect !== "all" && tVariant === "checkbox" && tCheckKeys.size === 0 && tItems.length >= 3 &&
             !tItems.some((it) => /\]\(|agree|accept|acknowledg|confirm|declar|undertak|I have read|أوافق|أقر|أتعهد/i.test(it.label)));
-        if (onSelect && tItems.length) nodes.push(<RailItem key={k++}><ChatToggles items={tItems} title={tTitle} confirmLabels={tConfirms.length ? tConfirms : ["Confirm"]} variant={tVariant} defaultOn={tDefaultOn} onSelect={onSelect} pickAny={tPickAny} /></RailItem>);
+        if (onSelect && tItems.length) nodes.push(<RailItem key={k++}><ChatToggles items={tItems} title={tTitle} confirmLabels={tConfirms.length ? tConfirms : ["Confirm"]} variant={tVariant} defaultOn={tDefaultOn} onSelect={onSelect} pickAny={tPickAny} onKeys={tOnKeys} /></RailItem>);
         continue;
       }
       if (isSummary) {

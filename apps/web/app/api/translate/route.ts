@@ -54,7 +54,8 @@ export async function POST(req: NextRequest) {
     "Return ONLY a JSON array of the translated strings, same length and order.\n" +
     "Translate EVERYTHING a person reads into " + target + ", in natural, correct phrasing: prose, and inside fenced ```blocks the card/summary/button/toggle titles, labels AND values — including a detail card's row labels like \"Box Number\", \"Emirate\", \"Bundle\", \"Status\", \"Expires\".\n" +
     "Rules:\n" +
-    "- KEEP THE FENCE LINES exactly: the opening line (```cards, ```buttons, ```summary, ```toggles, ```upload, ```map, ```locate) and the closing ```.\n" +
+    "- KEEP THE FENCE LINES exactly: the opening line (```cards, ```buttons, ```summary, ```toggles, ```form, ```upload, ```map, ```locate) and the closing ```.\n" +
+    "- Inside a ```toggles or ```form block, keep each item's snake_case key before the colon (e.g. auto_renew_consent, full_name) and the lines `on:`, `checkboxes:`, `default:`, `style:`, `select:` byte-for-byte; in a ```form item (`- key: Label | type | value`) translate only the Label and keep `| text`, `| email`, `| tel` and the value unchanged.\n" +
     "- KEEP ONLY THESE EXACT KEY WORDS before a colon unchanged — the app parses them: `title`, `price`, `desc`, `badge`, `confirm`, `key`, `total`. Translate their VALUE after the colon (except values covered below). EVERY OTHER label before a colon is human-readable — translate the label too.\n" +
     "- Inside a ```upload block, keep the whole `key: <value>` line byte-for-byte (it is a document id, not text).\n" +
     "- Keep markdown intact (**, ###, -, >, tables, links).\n" +

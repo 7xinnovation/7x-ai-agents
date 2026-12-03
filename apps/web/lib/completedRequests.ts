@@ -186,7 +186,7 @@ export function isConfirmationCard(card: SummaryCard, reference: string | null):
 /** A reply with its chat controls taken out, for reading in a list. */
 export function withoutControls(text: string): string {
   return text
-    .replace(/```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select|summary)[ \t]*\n[\s\S]*?\n[ \t]*```/gi, "")
+    .replace(/```[ \t]*(cards|upload|buttons|toggles|map|locate|pay|select|summary|form)[ \t]*\n[\s\S]*?\n[ \t]*```/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

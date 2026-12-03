@@ -1530,7 +1530,7 @@ export async function buildApiTools(
      * here before the save is refused; what is still missing is then named
      * exactly.
      */
-    renewalSubscriber?: () => { firstName?: string; lastName?: string; email?: string; mobile?: string };
+    renewalSubscriber?: () => { firstName?: string; lastName?: string; email?: string; mobile?: string; address?: string };
     /**
      * Noqodi (UAE Pay) on the BACKEND's gateway (2026-11-23): true when the
      * customer chose it and the agent's uaepay method is `via: "backend"`. Read
@@ -3435,7 +3435,9 @@ export async function buildApiTools(
         firstName: asStr(given.firstName) || first,
         lastName: asStr(given.lastName) || last,
         emailAddress: asStr(given.emailAddress) || email,
-        address: asStr(given.address) || asStr(kyc.address1) || em || "United Arab Emirates",
+        // The billing address the customer gave or confirmed (the billing form,
+        // 3 Dec 2026) before the emirate name that used to stand in for it.
+        address: asStr(given.address) || asStr(opts.renewalSubscriber?.().address) || asStr(kyc.address1) || em || "United Arab Emirates",
         cityName: asStr(given.cityName) || em || "United Arab Emirates",
         countryName: asStr(given.countryName) || "United Arab Emirates",
       };
