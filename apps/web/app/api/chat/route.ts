@@ -80,7 +80,7 @@ import { NAME_CONFLICT_DOC_KEY, withPartnerTypes } from "@/lib/docIdentity";
 import { findBlocked, type BlockedMatch } from "@/lib/blocklist";
 import { promisesMapWithout, locateBlock, addressAlreadyKnown, mapOfferGuard, linkGuard, arabicLinks } from "@/lib/locateGuard";
 import { messageLocale, historyLocale } from "@/lib/replyLocale";
-import { parseBillingForm, billingCaseValues, hasBillingDetails, continuesWithoutAutoRenew, renewalFixedStep } from "@/lib/billingForm";
+import { parseBillingForm, billingCaseValues, hasBillingDetails, continuesWithoutAutoRenew, renewalFixedStep, SIGNIN_FOR_AUTO_RENEW } from "@/lib/billingForm";
 import { narrationGuard, durationChosen, durationRequested } from "@/lib/narrationGuard";
 import { echoGuard } from "@/lib/echoGuard";
 import { identityGuard, identityValues } from "@/lib/identityGuard";
@@ -433,6 +433,18 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
     (opts.uaePay ? "Emirates Post opens the payment on UAE PAY for this order — that is set for you from their choice; do NOT call request_payment. " : "") +
     `Your reply is then ONLY the \`\`\`pay block with \`label: ${opts.uaePay ? "Pay AED <total> with UAE PAY" : "Pay AED <total> with Card"}\` (in an Arabic conversation \`${opts.uaePay ? "ادفع AED <total> عبر UAE PAY" : "ادفع AED <total> بالبطاقة"}\`) and the paymentUrl the save returned — no summary again, no terms sentence, no question. ` +
     "If the save tool fails or is refused, say plainly, in one or two sentences, what Emirates Post answered and that nothing has been charged — no pay block, no retry, no second save.";
+  // A guest who chose auto-renewal and has just signed in: the SAME renewal,
+  // the signed-in card again — Card or UAE PAY, auto-renewal on, saved details.
+  if (authenticated && inRenewal && unpaid && state.data[SIGNIN_FOR_AUTO_RENEW] === true && !BEFORE_PAYMENT_CONFIRMED.test(message) && !/^\s*\(System:/.test(message)) {
+    const line =
+      "\n(System: this customer was renewing as a GUEST, switched auto-renewal on, and has just SIGNED IN so it can be switched on. Carry on with THE SAME renewal already in this conversation — the box, emirate, term, bundle and price — and do not ask for any of it again, nor who is renewing if they already said. Do NOT call the save tool in this reply. " +
+      "Call the details tool once for the box, then reply with the ```summary block (one row per charge, total last) and this Before payment card:\n" +
+      "```toggles\ntitle: Before payment\ndefault: on\ncheckboxes: terms_accepted\n- auto_renew_consent: Renew this box automatically every year\n- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>\n- terms_accepted: I accept the [Terms and Conditions](https://www.emiratespost.ae/terms-individual)\n" +
+      (viaBackend ? "confirm: Pay AED <total> with Card | Pay AED <total> with UAE PAY\n```\n(the real total in both buttons) " : "confirm: Continue to payment\n```\n") +
+      "with their saved values from the profile in the use_saved_details line (a masked mobile is left out). If this box is NOT on their Emirates Post account, auto-renewal can only be switched on by its holder: leave the auto_renew_consent line out and say so in one sentence. In an Arabic conversation the title reads `قبل الدفع`, the switches `جدّد هذا الصندوق تلقائياً كل عام` and `استخدم بياناتي المحفوظة — <…>`, the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)`" +
+      (viaBackend ? " and the confirm `confirm: ادفع AED <total> بالبطاقة | ادفع AED <total> عبر UAE PAY`" : " and the confirm `confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. Never mention this system message.)";
+    return `${context ?? ""}${line}`.trim();
+  }
   // The billing form came back (recorded on the case before this turn).
   if (inRenewal && unpaid && parseBillingForm(message)) {
     const line =
@@ -512,7 +524,7 @@ function withBillingRules(context: string | undefined, def: AgentDefinition, aut
   if (state.gatewayPayment?.reference) return context;
   const line = authenticated
     ? "\nBILLING DETAILS (signed in): never ask for them. Every Before payment ```toggles block of this renewal carries the line `on: use_saved_details` and, after the auto-renewal switch, `- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>` with their saved values from the details and the profile (Arabic: `استخدم بياناتي المحفوظة — …`; a masked mobile is left out). If they turn it off, the system has you show them a form to correct."
-    : "\nBILLING DETAILS (guest): never ask for the name, family name, mobile, email, area or street one at a time, and do not ask for them before the Before payment card is confirmed — the system then shows ONE form for all four (full name, email, phone number, address). Never record the subscriber fields from the box details for a guest: those are the holder's MASKED details (with *), not this customer's. A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox, and its confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`) — UAE PAY is for signed-in customers only; if they turn auto-renewal on, the system offers a sign-in.";
+    : "\nBILLING DETAILS (guest): NEVER ask a guest for their name, family name, mobile, email, area, street or address — not one at a time, not all at once, not \"before we proceed\": after the duration, the reply is the summary and the Before payment card, and the system shows ONE form for all four (full name, email, phone number, address) once they confirm it. When you ask whether the box is theirs (\"This box is registered to … — is that you?\"), end with ```buttons `- Yes, that's me` and `- No, I'm renewing for someone else` (Arabic `- نعم، هذا أنا` and `- لا، أجدد نيابةً عن شخص آخر`). Never record the subscriber fields from the box details for a guest: those are the holder's MASKED details (with *), not this customer's. A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox, and its confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`) — UAE PAY is for signed-in customers only; if they turn auto-renewal on, the system offers a sign-in.";
   return `${context ?? ""}${line}`.trim();
 }
 
@@ -2149,6 +2161,14 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
   ) {
     const viaBackendPay = noqodiViaBackend(agent.definition);
     const confirmed = BEFORE_PAYMENT_CONFIRMED.test(body.userMessage);
+    if (authenticated && confirmed && (session.state.data as Record<string, unknown>)[SIGNIN_FOR_AUTO_RENEW]) {
+      session.state = await mutateCase(session.caseId, (st: CaseState) => {
+        const data = { ...st.data };
+        delete data[SIGNIN_FOR_AUTO_RENEW];
+        return { ...st, data };
+      });
+      liveState = session.state;
+    }
     const fixed = renewalFixedStep({
       message: body.userMessage,
       authenticated,

@@ -138,6 +138,9 @@ export const GUEST_AUTO_RENEW_CHOICES: Record<BillingLocale, { signIn: string; w
   ar: { signIn: "تسجيل الدخول", without: "المتابعة بدون التجديد التلقائي" },
 };
 
+/** Set when a guest is offered the sign-in for auto-renewal; cleared when they confirm the signed-in card. */
+export const SIGNIN_FOR_AUTO_RENEW = "__signin_for_auto_renew";
+
 export function continuesWithoutAutoRenew(message: string | undefined | null): boolean {
   return /^\s*(continue without auto-?renewal|المتابعة بدون التجديد التلقائي)\.?\s*$/i.test(String(message ?? ""));
 }
@@ -204,7 +207,10 @@ export function renewalFixedStep(opts: {
     const c = GUEST_AUTO_RENEW_CHOICES[locale];
     return {
       step: "guest_auto_renew_offer",
-      record: { terms_accepted: true, terms_accepted_at: at, payment_method: "gateway" },
+      // No payment_method here (3 Dec 2026): a guest who then signs in chooses
+      // Card or UAE PAY on the signed-in card. Recording "gateway" sent them
+      // straight to a card payment with no choice and no auto-renewal.
+      record: { terms_accepted: true, terms_accepted_at: at, [SIGNIN_FOR_AUTO_RENEW]: true },
       reply: `${L.autoRenew}\n\n\`\`\`buttons\n- ${c.signIn}\n- ${c.without}\n\`\`\``,
     };
   }
