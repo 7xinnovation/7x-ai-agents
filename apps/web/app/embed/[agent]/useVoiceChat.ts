@@ -770,12 +770,31 @@ export function useVoiceChat(opts: {
         return;
       }
       let text = "";
+      let tentative = "";
       if (blob && blob.size > 1400) {
         try {
           const r = await fetch(`/api/nxn/voice/transcribe?lang=${localeRef.current === "ar" ? "ar" : "en"}`, { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
-          if (r.ok) text = ((await r.json())?.text ?? "").trim();
+          if (r.ok) {
+            const j = await r.json();
+            text = (j?.text ?? "").trim();
+            tentative = (j?.tentative ?? "").trim();
+          }
         } catch { /* fall back below */ }
       }
+      /**
+       * A REJECTED TRANSCRIPT STILL BEATS THE BROWSER'S GUESS (3 Dec 2026).
+       *
+       * The server rejects a transcript it is unsure of, or one made only of
+       * the service's own words, to stop silence being heard as "How can I get
+       * a PO Box?". But a short, real "PO boxes" is exactly that, and the
+       * browser's recogniser it fell back to is English-only: it was shown as
+       * "fear boxes", and Arabic came out as English words. When the customer
+       * did speak — the meter heard them end a sentence, or the recogniser
+       * heard words — the server's tentative text is used before the
+       * browser's. Silence is still caught above (heardNothing).
+       */
+      const someoneSpoke = end !== "no-speech" || !!fallback.trim() || !!interim.trim();
+      if (!text && tentative && someoneSpoke) text = tentative;
       // Graceful fallback to on-device recognition: what it finalised, then
       // what it had merely heard.
       if (!text) text = fallback || interim;

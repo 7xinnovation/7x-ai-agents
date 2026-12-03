@@ -64,7 +64,12 @@ export async function POST(req: NextRequest) {
     if (!v.accept && v.reason !== "empty") {
       headers["X-Transcribe-Rejected"] = v.reason ?? "rejected";
       log.info("voice_transcribe_rejected", { reason: v.reason, locale, bytes: buf.byteLength, text: text.slice(0, 80), ...(v.confidence ?? {}) });
-      return NextResponse.json({ text: "", rejected: v.reason }, { headers });
+      // What was heard goes back too (3 Dec 2026). The page used to fall back to
+      // the browser's own recogniser on a rejection, which is English-only and
+      // far worse: a clear "PO boxes" was rejected here as low-confidence and
+      // shown as "fear boxes", and short Arabic came out as English words. The
+      // page now prefers this tentative text whenever the customer did speak.
+      return NextResponse.json({ text: "", rejected: v.reason, tentative: text }, { headers });
     }
     return NextResponse.json({ text }, { headers });
   } catch (e) {

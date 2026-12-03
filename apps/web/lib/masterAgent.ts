@@ -180,7 +180,11 @@ async function classify(input: RouteInput): Promise<{ target: string; confidence
     ? `\n\nThe customer is currently talking to "${input.current}". Its last reply was:\n"""${(input.lastReply ?? "").slice(0, 700)}"""\n` +
       `Keep them there ("${input.current}") unless this message is plainly a request for a DIFFERENT service. ` +
       `An answer to that reply, a follow-up, a general question either could answer, a greeting or thanks all stay.`
-    : `\n\nThis is the start of the conversation. If the message is a greeting, small talk, or could belong to either service, answer "unclear".`;
+    : // Haiku 5.5 (the fast model since 1 Dec 2026) read "could belong to
+      // either" broadly: "PO Box", "box" and "صندوق" came back "unclear", and
+      // ep-master answered every short or voice message with its menu again.
+      `\n\nThis is the start of the conversation. A message that names what ONE specialist handles belongs to that specialist, with high confidence, however short — even a single word or a fragment heard by voice, in English or Arabic (a box, PO Box, boxes, صندوق or صناديق is the PO Box service; a licence, permit, رخصة or ترخيص is the licensing service). ` +
+      `Answer "unclear" only for a greeting, small talk, or a message that fits both specialists or neither.`;
   try {
     const res = await withModelFallback(classifierModel(), (model) =>
       getAnthropic().messages.create(

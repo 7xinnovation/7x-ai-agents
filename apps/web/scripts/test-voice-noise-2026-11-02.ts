@@ -100,7 +100,14 @@ console.log("\nThe wiring");
   check("the transcriber is told the conversation's language", /\/api\/nxn\/voice\/transcribe\?lang=\$\{localeRef\.current === "ar" \? "ar" : "en"\}/.test(hook));
   const route = src("../app/api/nxn/voice/transcribe/route.ts");
   check("the route asks for confidences and judges them", /form\.append\("include\[\]", "logprobs"\)/.test(route) && /judge\(text, j\.logprobs, locale\)/.test(route));
-  check("a rejected transcript is empty text with the reason in a header, never an error", /X-Transcribe-Rejected/.test(route) && /NextResponse\.json\(\{ text: "", rejected: v\.reason \}, \{ headers \}\)/.test(route));
+  check("a rejected transcript is empty text with the reason in a header, never an error", /X-Transcribe-Rejected/.test(route) && /NextResponse\.json\(\{ text: "", rejected: v\.reason, tentative: text \}, \{ headers \}\)/.test(route));
+  {
+    // 3 Dec 2026: "PO boxes" was rejected and the browser's English-only recogniser shown instead ("fear boxes").
+    const hook = readFileSync(new URL("../app/embed/[agent]/useVoiceChat.ts", import.meta.url), "utf8");
+    check("a rejected transcript still carries what was heard, for the page to prefer over the browser's guess", /tentative = \(j\?\.tentative \?\? ""\)\.trim\(\)/.test(hook));
+    check("...used only when the customer did speak, and before the on-device fallback", /const someoneSpoke = end !== "no-speech" \|\| !!fallback\.trim\(\) \|\| !!interim\.trim\(\);\s*\n\s*if \(!text && tentative && someoneSpoke\) text = tentative;[\s\S]{0,200}if \(!text\) text = fallback \|\| interim;/.test(hook));
+    check("silence is still never sent", /const heardNothing = end === "no-speech" && !fallback\.trim\(\) && !interim\.trim\(\);/.test(hook));
+  }
   check("the scores travel back for calibration", /X-Transcribe-Confidence/.test(route));
   check("the hint is the vocabulary, in the conversation's language", /vocabularyPrompt\(locale\)/.test(route) && /searchParams\.get\("lang"\) === "ar"/.test(route));
   check("the language is a hint, not forced", !/form\.append\("language"/.test(route));

@@ -163,5 +163,12 @@ check(
   decide(input({ message: "Renew Postal Activity License", current: "epgl-dialog", lastReply: openingText }), null).target === "epgl-dialog"
 );
 
+{
+  // 3 Dec 2026: on Haiku 5.5 a bare "PO Box", "box" or "صندوق" came back "unclear" and ep-master re-asked forever.
+  const src = (await import("node:fs")).readFileSync(new URL("../lib/masterAgent.ts", import.meta.url), "utf8");
+  check("the router is told a one-word service name, in either language, is that service", /however short — even a single word or a fragment heard by voice, in English or Arabic/.test(src) && /صندوق/.test(src) && /رخصة/.test(src));
+  check("...and that only greetings, small talk or a both-or-neither message are unclear", /Answer "unclear" only for a greeting, small talk, or a message that fits both specialists or neither/.test(src));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
