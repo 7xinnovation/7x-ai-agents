@@ -56,7 +56,7 @@ interface BootConfig {
 
 const STYLE_ID = "dialog-embed-style";
 /** Bumped whenever the loader changes, so a host page can say what it is running. */
-const VERSION = "2026-12-05a";
+const VERSION = "2026-12-05b";
 
 /** The locales the app actually has. Anything else falls back to English. */
 const LOCALES = ["en", "ar"] as const;
@@ -206,6 +206,12 @@ function injectStyles(cfg: BootConfig) {
   @media (max-width:640px),(max-height:520px){
     .dlg-frame.widget{inset:0;width:auto;height:100vh;height:100dvh;max-width:none;max-height:none;border-radius:0}
   }
+  /* A full-bleed chat on a phone sits above everything (5 Dec 2026):
+     emiratespost.ae's UserWay accessibility button floated over the composer.
+     Its button is hidden while the chat covers the page and comes back the
+     moment the chat is closed. */
+  html.dlg-fullbleed .dlg-frame{z-index:2147483647!important}
+  html.dlg-fullbleed .uwy,html.dlg-fullbleed .userway_buttons_wrapper,html.dlg-fullbleed #userwayAccessibilityIcon{display:none!important}
   @media (prefers-reduced-motion:reduce){.dlg-launcher{animation:none}.dlg-launcher::before{animation:none}.dlg-launcher,.dlg-launcher svg,.dlg-frame{transition:opacity .15s linear}}
   @keyframes dlg-pop{from{opacity:0;transform:translateY(10px) scale(.8)}to{opacity:1;transform:none}}
   @keyframes dlg-breathe{0%,100%{transform:scale(1);opacity:.45}50%{transform:scale(1.14);opacity:.75}}
@@ -411,6 +417,8 @@ function boot() {
     set("max-height", "none");
   }
   function fit() {
+    // Whether the chat covers the page (rotation and resizes change it).
+    document.documentElement.classList.toggle("dlg-fullbleed", mode === "full" || (mode !== "closed" && window.matchMedia(COMPACT).matches));
     // Full-screen, or small enough that the stylesheet takes it full-bleed:
     // cover exactly what is on screen.
     if (mode === "full" || window.matchMedia(COMPACT).matches) {
@@ -514,6 +522,7 @@ function boot() {
     const still = next === "full" || (next !== "closed" && window.matchMedia(COMPACT).matches);
     document.documentElement.style.overflow = still ? "hidden" : "";
     if (document.body) document.body.style.overflow = still ? "hidden" : "";
+    document.documentElement.classList.toggle("dlg-fullbleed", still);
     fit();
   }
 
