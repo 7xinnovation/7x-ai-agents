@@ -138,6 +138,7 @@ export const STR = {
     reference: "Reference",
     receipt: "Download receipt",
     signIn: "Sign in",
+    close: "Close",
     signedIn: "Signed in",
     account: "Account",
     yourBoxes: "Your PO Boxes",
@@ -220,6 +221,7 @@ export const STR = {
     reference: "الرقم المرجعي",
     receipt: "تحميل الإيصال",
     signIn: "تسجيل الدخول",
+    close: "إغلاق",
     signedIn: "تم الدخول",
     account: "الحساب",
     yourBoxes: "صناديق البريد الخاصة بك",
@@ -1493,6 +1495,24 @@ export function Experience({
     }
     window.parent?.postMessage({ source: "dialog", action: next ? "expand" : "collapse" }, target);
   }, [expanded]);
+
+  /**
+   * CLOSE, FROM INSIDE THE CHAT (5 December 2026).
+   *
+   * On a phone the chat opens full-screen over the host page and covers the
+   * launcher that toggles it — reported from emiratespost.ae: "there's no way
+   * of closing the chatbot and seeing the page". The loader has always obeyed
+   * {action: "close"}; nothing in the chat sent it.
+   */
+  const closeWidget = useCallback(() => {
+    let target = "*";
+    try {
+      if (document.referrer) target = new URL(document.referrer).origin;
+    } catch {
+      /* keep "*" */
+    }
+    window.parent?.postMessage({ source: "dialog", action: "close" }, target);
+  }, []);
 
   // Host site can push/refresh the UAE PASS session token at any time.
   //
@@ -3478,6 +3498,11 @@ export function Experience({
               <span className="dlg-chip-tag">{t.signIn}</span>
             </button>
           )}
+          {embedded && canExpand ? (
+            <button className="dlg-chip icon-only dlg-close" onClick={closeWidget} aria-label={t.close} title={t.close}>
+              <X size={20} weight="bold" />
+            </button>
+          ) : null}
           {/* Withdraw permission in one step (pre-launch gate; FB-1737). Shown
               once there is a granted permission or collected data to pull back —
               revokes consent, stops everything, and reports what was erased. */}

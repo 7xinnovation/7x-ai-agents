@@ -2313,3 +2313,9 @@
 .dlg-rail-body:has(.dlg-summary-total) .dlg-paycard-head {
   margin-top: 2px;
 }
+
+/* The close button on an embedded chat (5 Dec 2026): on a phone the panel is
+   full-screen and covers the launcher, so this is the way back to the page. */
+.dlg-close {
+  margin-inline-start: 6px;
+}

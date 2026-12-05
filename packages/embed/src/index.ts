@@ -56,7 +56,7 @@ interface BootConfig {
 
 const STYLE_ID = "dialog-embed-style";
 /** Bumped whenever the loader changes, so a host page can say what it is running. */
-const VERSION = "2026-09-09a";
+const VERSION = "2026-12-05a";
 
 /** The locales the app actually has. Anything else falls back to English. */
 const LOCALES = ["en", "ar"] as const;
@@ -204,7 +204,7 @@ function injectStyles(cfg: BootConfig) {
   /* Narrow OR short: a landscape phone is 720px wide and 360px tall, and a
      panel that has to fit above a launcher in 360px is not a panel. */
   @media (max-width:640px),(max-height:520px){
-    .dlg-frame.widget{inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border-radius:0}
+    .dlg-frame.widget{inset:0;width:auto;height:100vh;height:100dvh;max-width:none;max-height:none;border-radius:0}
   }
   @media (prefers-reduced-motion:reduce){.dlg-launcher{animation:none}.dlg-launcher::before{animation:none}.dlg-launcher,.dlg-launcher svg,.dlg-frame{transition:opacity .15s linear}}
   @keyframes dlg-pop{from{opacity:0;transform:translateY(10px) scale(.8)}to{opacity:1;transform:none}}
@@ -382,13 +382,40 @@ function boot() {
    */
   const COMPACT = "(max-width:640px),(max-height:520px)";
   const clearSize = () => {
-    for (const p of ["width", "height", "max-width", "max-height"]) frame.style.removeProperty(p);
+    for (const p of ["width", "height", "max-width", "max-height", "left", "top", "right", "bottom"]) frame.style.removeProperty(p);
   };
+  /**
+   * FULL-BLEED MEANS THE PART OF THE PAGE ON SCREEN (5 December 2026).
+   *
+   * box.emiratespost.ae on a phone: the open chat was cut off on the left with
+   * a strip of the page showing on the right. `position:fixed; left:0;
+   * width:100vw` is measured against the LAYOUT viewport, and on a host page a
+   * little wider than the screen the visual viewport can sit panned to one side
+   * of it — so "0" was off the left edge of what the customer could see.
+   *
+   * On a phone, and in full-screen, the panel is now pinned to the VISUAL
+   * viewport — its offset and size — and re-pinned whenever that moves, and the
+   * page underneath is held still while the chat is open (see setMode).
+   */
+  function pinToScreen() {
+    const vv = window.visualViewport;
+    if (!vv) { clearSize(); return; }
+    const set = (prop: string, v: string) => frame.style.setProperty(prop, v, "important");
+    set("left", `${Math.round(vv.offsetLeft)}px`);
+    set("top", `${Math.round(vv.offsetTop)}px`);
+    set("right", "auto");
+    set("bottom", "auto");
+    set("width", `${Math.round(vv.width)}px`);
+    set("height", `${Math.round(vv.height)}px`);
+    set("max-width", "none");
+    set("max-height", "none");
+  }
   function fit() {
     // Full-screen, or small enough that the stylesheet takes it full-bleed:
-    // step out of the way and let the CSS own it.
+    // cover exactly what is on screen.
     if (mode === "full" || window.matchMedia(COMPACT).matches) {
-      clearSize();
+      if (mode === "closed") clearSize();
+      else pinToScreen();
       return;
     }
     const vv = window.visualViewport;
@@ -482,12 +509,18 @@ function boot() {
     frame.classList.toggle("widget", next === "widget");
     launcher.classList.toggle("open", next !== "closed");
     launcher.style.display = next === "full" ? "none" : "flex";
-    document.documentElement.style.overflow = next === "full" ? "hidden" : "";
+    // Hold the page still under a full-bleed chat, so it cannot be panned
+    // sideways out from under the panel (5 Dec 2026).
+    const still = next === "full" || (next !== "closed" && window.matchMedia(COMPACT).matches);
+    document.documentElement.style.overflow = still ? "hidden" : "";
+    if (document.body) document.body.style.overflow = still ? "hidden" : "";
     fit();
   }
 
   addEventListener("resize", fit);
   window.visualViewport?.addEventListener("resize", fit);
+  // Panning or the keyboard moves the visual viewport without resizing it.
+  window.visualViewport?.addEventListener("scroll", fit);
 
   /**
    * KEEP the size, rather than setting it once and hoping.
