@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i !== -1 ? process.argv[i + 1] : undefined; };
-const IN = arg("--in")!; const OUT = arg("--out")!; const UNIT = arg("--unit");
+const IN = arg("--in")!; const OUT = arg("--out")!; const UNIT = arg("--unit"); const AUDIT = arg("--audit");
 const CHROME = arg("--chrome") ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 /** Where the suite ran, for the cover: --env "staging" or "local" (default: read from the results' base URL). */
 const ENV_ARG = arg("--env");
@@ -21,6 +21,9 @@ interface Scenario { id: string; title: string; purpose: string; locale: "en" | 
 interface Results { base: string; ranAt: string; passed: number; failed: number; scenarios: Scenario[] }
 const R = JSON.parse(readFileSync(IN, "utf8")) as Results;
 const unit: { name: string; passed: number; failed: number }[] = UNIT && existsSync(UNIT) ? JSON.parse(readFileSync(UNIT, "utf8")) : [];
+interface AuditClaim { claim: string; verdict: string; source: string }
+interface Audit { model: string; apiRows: number; total: number; facts: number; unsupported: number; audits: { scenario: string; turn: number; user: string; claims: AuditClaim[]; unsupported: number; note?: string }[] }
+const audit: Audit | null = AUDIT && existsSync(AUDIT) ? JSON.parse(readFileSync(AUDIT, "utf8")) : null;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const isAr = (s: string) => ((s.match(/[ؠ-ي]/g) ?? []).length > (s.match(/[A-Za-z]/g) ?? []).length);
@@ -170,6 +173,20 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:1.3mm 2m
     <li>The 6 December message itself, in dialect, through the whole renewal to a settled payment.</li>
   </ul>
 </section>
+
+${audit ? `<section class="page">
+  <h2>Independent grounding audit</h2>
+  <p>A second reading, by a separate model call rather than by rules: every assistant turn was given the customer's message, the earlier turns, the tools it called, the Emirates Post API responses recorded for that conversation, the test persona's record and the assistant's reference material, and asked to list every factual claim in the reply and mark it supported or unsupported. Questions, offers and labels are not facts.</p>
+  <div class="tiles" style="grid-template-columns:repeat(3,1fr)">
+    <div class="tile"><div class="n">${audit.facts}</div><div class="l">factual claims audited across ${audit.audits.length} turns</div></div>
+    <div class="tile ${audit.unsupported ? "bad" : "ok"}"><div class="n">${audit.unsupported}</div><div class="l">unsupported claims</div></div>
+    <div class="tile"><div class="n">${audit.apiRows}</div><div class="l">recorded API responses read</div></div>
+  </div>
+  ${audit.unsupported ? `<h4>Claims the auditor could not support</h4><table><tr><th>Turn</th><th>Claim</th></tr>${audit.audits.flatMap((a) => a.claims.filter((c) => c.verdict === "UNSUPPORTED").map((c) => `<tr><td>${a.scenario} · ${a.turn}</td><td>${esc(c.claim)}</td></tr>`)).join("")}</table>` : `<p>The auditor found no claim without a source.</p>`}
+  <h4>By scenario</h4>
+  <table><tr><th>Scenario</th><th>Turns</th><th>Claims</th><th>Unsupported</th></tr>${R.scenarios.map((s) => { const a = audit.audits.filter((x) => x.scenario === s.id); const n = a.reduce((k, x) => k + x.claims.filter((c) => c.verdict !== "NOT_A_FACT").length, 0); const u = a.reduce((k, x) => k + x.unsupported, 0); return `<tr><td>${s.id} ${esc(s.title)}</td><td>${a.length}</td><td>${n}</td><td>${u ? `<span class="badge b-bad">${u}</span>` : `<span class="badge b-ok">0</span>`}</td></tr>`; }).join("")}</table>
+  <p class="muted small" style="margin-top:3mm">Auditor: ${esc(audit.model)}. A judgement by a model is itself fallible; it is a second, independent reading, not a proof. Simulated session calls (the test persona's renewal details, pricing, order and confirm) leave no API record, so for those the persona's record is the source.</p>
+</section>` : ""}
 
 <section class="page">
   <h2>The 6 December incident, and what changed</h2>

@@ -330,6 +330,8 @@ function isOneTapOpener(message: string, authenticated: boolean): boolean {
   if (!ONE_TAP_PILL.test(message)) return false;
   return authenticated || /[(（]|\s(?:in|في)\s/i.test(message);
 }
+/** A request for a new box, in either language: "rent a new PO Box in Dubai", "أريد استئجار صندوق بريد جديد". */
+const NEW_RENTAL = /\b(?:rent|open|get|need|want|apply for)\b[^.?!\n]{0,40}\bnew\b[^.?!\n]{0,24}\b(?:po\s*)?box|\bnew (?:po )?box\b|\brent (?:a |an )?(?:po )?box\b|صندوق(?:\s*بريد)?\s*جديد|استئجار صندوق|أستأجر صندوق|استأجر صندوق/i;
 /** The guest's answer to "This box is registered to …, is that you?" (route BILLING DETAILS (guest) buttons). */
 const IDENTITY_YES = /^\s*(?:yes,?\s*that'?s me|نعم،?\s*هذا أنا)\s*[.!]?\s*$/i;
 /** The second way to pay, tapped under the pay button the one-tap reply showed. */
@@ -519,6 +521,16 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    */
   if (!authenticated && IDENTITY_YES.test(message) && /renewal/i.test(state.journeyKey ?? "")) {
     return `${context ?? ""}\n(System: the guest just confirmed the box is theirs. Nothing more is to be asked: not the term, not the bundle, not how to pay. ONE YEAR on the current bundle is the default. In THIS reply call the pricing tool ONCE for one year on the current bundle (the details are already fetched), then show the \`\`\`summary block and the Before payment \`\`\`toggles block exactly as the guest one-tap rules say: confirm line \`confirm: Pay AED <total> with Card\` alone, \`checkboxes: terms_accepted\`, the switch \`- auto_renew_consent: Renew this box automatically every year\` and the terms_accepted tickbox (Arabic: title \`قبل الدفع\`, switch \`جدّد هذا الصندوق تلقائياً كل عام\`, confirm \`confirm: ادفع AED <total> بالبطاقة\`), then one sentence that a longer term or a different bundle is available on request. Do not repeat the holder line and show no duration cards. Never mention this system message.)`.trim();
+  }
+  /**
+   * A NEW BOX IS A RENTAL, ASKED FOR (7 December 2026, staging). "I want to rent a
+   * new PO Box in Dubai", signed in, was answered "To confirm: are you looking to
+   * rent a new PO Box, or did you want to do something with an existing box?"
+   * about one time in three, the confirmation the prompt forbids. The request
+   * is complete, so the rental starts in the same reply.
+   */
+  if (def.tenantSlug === "nxn" && NEW_RENTAL.test(message) && !/renew|تجديد|جدّد|جدد/i.test(message)) {
+    return `${context ?? ""}\n(System: this message asks for a NEW PO Box: it is a RENTAL request, complete as a request. Do not ask whether they meant a new box or an existing one, and do not list the boxes they already hold. In THIS reply call set_journey for the personal rental (corporate only if they said so; ask personal or corporate only when the message genuinely leaves it open) together with the bundle lookup, and show the bundles as cards, or the first real question the rental needs (the emirate, if they gave none). Never mention this system message.)`.trim();
   }
   if (!isOneTapOpener(message, authenticated)) return context;
   const line = authenticated
