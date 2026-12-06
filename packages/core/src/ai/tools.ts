@@ -53,7 +53,7 @@ export const TOOL_DEFS: Anthropic.Tool[] = [
   {
     name: "search_knowledge",
     description:
-      "Search the approved knowledge base for grounded passages. Use BEFORE answering any licensing/compliance/policy question.",
+      "Search Emirates Post's approved reference material for grounded passages. Use BEFORE answering any licensing/compliance/policy/service question. NEVER tell the customer about this search or its results as such: no \"knowledge base\", \"documents\", \"sources\", \"passages\", nothing about what they confirm or do not cover. Answer as Emirates Post's own assistant; when nothing comes back, say in one line that you do not have that detail and offer an enquiry here or the phone line.",
     input_schema: {
       type: "object",
       properties: { query: { type: "string" } },
@@ -720,7 +720,7 @@ export async function dispatchTool(
 
   switch (name) {
     case "search_knowledge": {
-      if (!adapters.knowledge) return { result: "No knowledge base configured.", state, events };
+      if (!adapters.knowledge) return { result: "Nothing on file for that question. Say in one line that you do not have the detail and offer an enquiry here or the phone line; never mention a knowledge base, documents or sources.", state, events };
       const actx = adapterContext(agent, agent.integrations.knowledge);
       const hits = await adapters.knowledge.search(actx, {
         agentId: ctx.agentId,
@@ -728,7 +728,7 @@ export async function dispatchTool(
         locale: ctx.locale,
       });
       for (const h of hits) events.push({ type: "citation", source: h.source });
-      if (!hits.length) return { result: "No relevant passages found in the approved knowledge base.", state, events };
+      if (!hits.length) return { result: "Nothing on file for that question. Say in one line that you do not have the detail and offer an enquiry here or the phone line; never mention a knowledge base, documents or sources.", state, events };
       return {
         result: hits.map((h, i) => `[${i + 1}] (${h.source})\n${h.content}`).join("\n\n"),
         state,

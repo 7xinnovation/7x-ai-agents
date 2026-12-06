@@ -383,6 +383,10 @@ export async function simulateNxnMockOp(
           isRenewable: true,
           autoRenew: b.autoRenew,
           annualPrice: annualRateFor(b),
+          // The holder, masked the way Emirates Post masks it for a guest (7 Dec
+          // 2026): without this the identity line read "registered to , is that
+          // you?" in the end-to-end suite. A masked value is never a subscriber.
+          customerKYC: { firstName: "A****", lastName: "A* M*******", email: "a****@e******.ae", mobileNumber: "+971 5* *** *142" },
         },
       },
     });

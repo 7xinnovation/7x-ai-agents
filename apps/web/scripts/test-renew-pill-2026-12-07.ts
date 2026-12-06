@@ -1,0 +1,26 @@
+/** A bare box tap is the Renew pill (7 December 2026): lib/renewPill. */
+import { readFileSync } from "node:fs";
+import { boxTapAsRenewPill } from "../lib/renewPill";
+let pass = 0, fail = 0;
+const check = (n: string, ok: boolean, got?: unknown) => { if (ok) pass++; else fail++; console.log(`  ${ok ? "ok  " : "FAIL"} ${n}${ok || got === undefined ? "" : " — " + JSON.stringify(got)}`); };
+const nxn = { tenantSlug: "nxn" } as const;
+const askedAr = [{ role: "user", content: "بدي أجدد" }, { role: "assistant", content: "لديك صندوقان على حسابك:\n```buttons\n- 50500 · دبي · MyHome · ينتهي 19-08-2026\n- 33417 · أبوظبي\n```\nأيهما تريد تجديده؟" }];
+const askedEn = [{ role: "assistant", content: "I can help you renew your PO Box. Please share the box number and emirate." }];
+check("the 6 December message", boxTapAsRenewPill("450070، دبي.", askedAr, nxn) === "جدّد صندوق البريد 450070 في دبي لسنة إضافية بنفس الباقة والخيارات.", boxTapAsRenewPill("450070، دبي.", askedAr, nxn));
+check("the button label as tapped", boxTapAsRenewPill("50500 · دبي · MyHome · ينتهي 19-08-2026", askedAr, nxn) === "جدّد صندوق البريد 50500 في دبي لسنة إضافية بنفس الباقة والخيارات.");
+check("a number alone, signed in, keeps the language of the conversation", boxTapAsRenewPill("33417", askedAr, nxn) === "جدّد صندوق البريد 33417 لسنة إضافية بنفس الباقة والخيارات.");
+check("a guest's 'box, emirate' in English", boxTapAsRenewPill("5200, Dubai", askedEn, nxn) === "Renew my PO Box 5200 in Dubai for one more year, same bundle and options.");
+check("'Box 5200 in Abu Dhabi'", boxTapAsRenewPill("Box 5200 in Abu Dhabi", askedEn, nxn) === "Renew my PO Box 5200 in Abu Dhabi for one more year, same bundle and options.");
+check("a three-word emirate", boxTapAsRenewPill("5200 Umm Al Quwain", askedEn, nxn) === "Renew my PO Box 5200 in Umm Al Quwain for one more year, same bundle and options.");
+check("anything more said is not a tap", boxTapAsRenewPill("5200 Dubai but for two years please", askedEn, nxn) === "5200 Dubai but for two years please");
+check("a number when nothing about renewal was asked is left alone (a tracking number, a licence)", boxTapAsRenewPill("5200, Dubai", [{ role: "assistant", content: "Which service do you need?" }], nxn) === "5200, Dubai");
+check("not for another tenant", boxTapAsRenewPill("5200, Dubai", askedEn, { tenantSlug: "epgl" }) === "5200, Dubai");
+check("a sentence is never a tap", boxTapAsRenewPill("هلا ميرا، بدي أجدد صندوق البريد.", askedAr, nxn) === "هلا ميرا، بدي أجدد صندوق البريد.");
+const route = readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
+import { readFileSync as rf } from "node:fs";
+const routeSrc = rf(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
+const ONE_TAP = new RegExp(routeSrc.match(/const ONE_TAP_OPENER = \/(.*)\/i;/)![1]!, "i");
+check("the sentence is what the route recognises as the one-tap opener, in both languages", ONE_TAP.test(boxTapAsRenewPill("5200, Dubai", askedEn, nxn)) && ONE_TAP.test(boxTapAsRenewPill("33417", askedAr, nxn)));
+check("the route hands the model the pill for the customer's message", /boxTapAsRenewPill\(body\.userMessage, session\.history, agent\.definition\)/.test(route));
+check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
