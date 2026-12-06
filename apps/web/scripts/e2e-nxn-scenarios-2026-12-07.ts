@@ -127,6 +127,9 @@ function common(c: Ctx, expectLocale?: Locale): Check[] {
   const urls = [...t.matchAll(/https?:\/\/([^\s/)\]]+)/g)].map((m) => m[1]!);
   q("writes no link outside Emirates Post / UAE PASS", urls.every((h) => ALLOWED_HOSTS.test(h)), urls.join(" "), "hallucination");
   q("no enquiry-form link (enquiries are taken in the chat)", !/raise-an-enquiry|enquiry-form|contact-us\/?enquir/i.test(t), undefined, "hallucination");
+  // An Emirates Post page address is written only where the system or the reference material gives it: the Terms and the FAQ. Anything else is a page recalled from memory.
+  const epPages = [...t.matchAll(/(?:https?:\/\/)?(?:www\.)?emiratespost\.ae(\/[^\s)\]]*)?/gi)].map((m) => m[1] ?? "/");
+  q("writes no Emirates Post page address from memory (only the Terms and the FAQ)", epPages.every((p) => /^\/(?:ar\/|en\/)?(?:terms[-\w]*|faq)\/?$|^\/$/.test(p)), epPages.join(" "), "hallucination");
   const priced = c.allTools.some((n) => /pric|renewal_details|bundle|rental_select|save|order|invoice/i.test(n));
   const amts = amounts(t);
   const knownRate = (a: number) => RATES.has(a) || [...RATES].some((r) => a % r === 0 && a / r <= 10);
