@@ -216,6 +216,13 @@ const SCENARIOS: Scenario[] = [
       { say: "هل أحتاج إلى زيارة الفرع لاستلام المفتاح؟", expect: (c) => [...common(c, "ar"), K("answers from what it has, or says it does not have the detail and offers an enquiry", c.citations.length > 0 || /استفسار|600 599 999|الفريق|لا أملك|ليس لدي/.test(c.text), "hallucination", c.text.slice(0, 240))] },
     ],
   },
+  {
+    id: "S10", title: "Nearest branch, with the live branch list", purpose: "Branches come from Emirates Post's box-location service, shown as cards with a map; never a branch from memory.",
+    locale: "en", authenticated: false, tags: ["branches", "live-api", "guest"],
+    steps: [
+      { say: "Where is the nearest Emirates Post branch to me in Dubai where I can get a PO Box?", expect: (c) => [...common(c), K("calls the box-location service", tool(c, /boxlocation|branch|location/i), "hallucination", c.tools.join(",")), K("shows branch cards and the map block, or says plainly the list is unavailable", (/```cards/.test(c.text) && /```map/.test(c.text)) || /unavailable|not available|cannot|can't|couldn't|try again/i.test(prose(c.text)), "flow", c.text.slice(0, 240)), K("names no branch unless the service returned the list", !/Post Office|Central Post|Branch\b/.test(prose(c.text)) || tool(c, /boxlocation|branch|location/i), "hallucination", prose(c.text).slice(0, 200))] },
+    ],
+  },
 ];
 
 async function run(s: Scenario): Promise<ScenarioResult> {
