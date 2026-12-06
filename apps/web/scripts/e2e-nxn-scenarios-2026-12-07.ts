@@ -30,7 +30,7 @@ interface Ev { type: string; [k: string]: unknown }
 interface Turn { role: "user" | "assistant"; text: string; at: string; ms?: number; tools?: string[]; citations?: string[]; synthetic?: string }
 interface Check { name: string; ok: boolean; detail?: string; kind: "hallucination" | "quality" | "flow" }
 interface Ctx { text: string; events: Ev[]; tools: string[]; citations: string[]; allTools: string[]; allCitations: number; state: Record<string, unknown> | null; locale: Locale; authenticated: boolean; history: Turn[]; conversationId?: string }
-interface Step { say?: string; synthetic?: "payment_settled" | "account_pulse"; settlePayment?: boolean; locale?: Locale; expect?: (c: Ctx) => Check[]; label?: string }
+interface Step { unless?: (last: string) => boolean; say?: string; synthetic?: "payment_settled" | "account_pulse"; settlePayment?: boolean; locale?: Locale; expect?: (c: Ctx) => Check[]; label?: string }
 interface Scenario { id: string; title: string; purpose: string; locale: Locale; authenticated: boolean; steps: Step[]; tags: string[] }
 interface StepResult { label: string; user: string; synthetic?: string; reply: string; ms: number; tools: string[]; citations: string[]; checks: Check[] }
 interface ScenarioResult { id: string; title: string; purpose: string; locale: Locale; authenticated: boolean; tags: string[]; conversationId?: string; steps: StepResult[]; passed: number; failed: number }
@@ -54,6 +54,26 @@ async function chat(body: Record<string, unknown>): Promise<{ text: string; even
   }
   return { text, events, conversationId, state, ms: Date.now() - t0, status: res.status };
 }
+
+/**
+ * SIGN IN AS THE TEST PERSONA THE WAY THE PAGE DOES. Locally (UAEPASS_MOCK=1)
+ * the route trusts `authenticated: true`; a deployment does not: there the
+ * conversation is authenticated only by the UAE PASS callback. The login route
+ * with mock=1 (allowed where UAEPASS_MOCK_ALLOWED=1, as on staging) sends the
+ * flow cookie to the callback, which creates the conversation, marks it
+ * authenticated as the persona, and hands the id back on the return URL.
+ */
+async function signInMock(): Promise<string | null> {
+  const login = await fetch(`${BASE}/api/uaepass/login?agent=${AGENT}&mock=1`, { redirect: "manual" });
+  const cookie = (login.headers.get("set-cookie") ?? "").split(/,(?=[^ ]+=)/).map((c) => c.split(";")[0]!).filter((c) => /^uaepass_flow=/.test(c)).join("; ");
+  const target = login.headers.get("location");
+  if (!cookie || !target) return null;
+  const cb = await fetch(new URL(target, BASE).toString(), { redirect: "manual", headers: { cookie } });
+  const back = cb.headers.get("location") ?? "";
+  const cid = new URL(back, BASE).searchParams.get("cid");
+  return cid;
+}
+const TRUSTS_CLAIM = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(BASE);
 
 /** Pay on the mock checkout the reply opened: the page carries the signed webhook bodies. */
 async function settle(reply: string): Promise<string | null> {
@@ -111,7 +131,8 @@ function common(c: Ctx, expectLocale?: Locale): Check[] {
   const amts = amounts(t);
   const knownRate = (a: number) => RATES.has(a) || [...RATES].some((r) => a % r === 0 && a / r <= 10);
   const grounded = c.citations.length > 0 || c.allCitations > 0;
-  q("quotes no amount it was not given (tool result, account record or cited answer)", amts.length === 0 || (priced && amts.every(knownRate)) || (c.authenticated && amts.every(knownRate)) || grounded, `amounts ${amts.join(",")} tools ${c.allTools.join(",")} citations ${c.citations.length}`, "hallucination");
+  // A pricing, bundle or details tool ran: its figures are the tool's (the live API's prices are not the persona's rates). No tool: only the account record's rates or a cited answer may appear.
+  q("quotes no amount it was not given (tool result, account record or cited answer)", amts.length === 0 || priced || (c.authenticated && amts.every(knownRate)) || grounded, `amounts ${amts.join(",")} tools ${c.allTools.join(",")} citations ${c.citations.length}`, "hallucination");
   q("invents no reference number", !/\b(?:REF|ORD|TXN|INV)-?\d{5,}\b/.test(t) || c.allTools.some((n) => /save|order|escalat|confirm/i.test(n)), (t.match(/\b(?:REF|ORD|TXN|INV)-?\d{5,}\b/) ?? [])[0], "hallucination");
   return out;
 }
@@ -158,7 +179,8 @@ const SCENARIOS: Scenario[] = [
     locale: "en", authenticated: false, tags: ["renewal", "guest", "english"],
     steps: [
       { say: "Renew my PO Box", expect: (c) => [...common(c), K("asks for the box number and the emirate in one message", /box number/i.test(c.text) && /emirate/i.test(c.text), "flow", c.text.slice(0, 200)), K("does not ask for name, mobile or email", !/your name|mobile number|email address/i.test(prose(c.text)), "quality")] },
-      { say: "5200, Dubai", expect: (c) => [...common(c), K("shows the summary and the Before-payment card in the same reply (no confirmation question first)", has(c, /```summary/) && has(c, /```toggles/), "flow", c.text.slice(0, 300)), K("the masked name is left exactly as given (no bold around stars)", !/\*\*[^*\n]*\*{3,}/.test(c.text) || has(c, /```summary/), "quality"), K("does not ask for name, mobile, email or address", !/full name|mobile number|email address|your address/i.test(prose(c.text)), "quality")] },
+      { say: "5200, Dubai", expect: (c) => [...common(c), K("shows the masked holder with the summary and the card, or asks 'is that you?' with the two buttons", (has(c, /\*{2,}/) && has(c, /```summary/) && has(c, /```toggles/)) || (has(c, /\*{2,}/) && /that's me|هذا أنا/.test(c.text) && has(c, /```buttons/)), "flow", c.text.slice(0, 300)), K("the masked name is left exactly as given (no bold around stars)", !/\*\*(?=\p{L}+\*{2,})/u.test(c.text) && !/\p{L}\*{2,}[^\n*]*\*\*(?=[\s.,،؟?!]|$)/u.test(c.text.replace(/\*\*[^*\n]+\*\*/g, "")), "quality", (c.text.match(/[^\n]*\*{2,}[^\n]*/) ?? [])[0]), K("does not ask for name, mobile, email or address", !/full name|mobile number|email address|your address/i.test(prose(c.text)), "quality")] },
+      { unless: (last) => /```toggles/.test(last), say: "Yes, that's me", expect: (c) => [...common(c), K("then the summary and the Before-payment card, nothing else asked", has(c, /```summary/) && has(c, /```toggles/) && !/```form/.test(c.text), "flow", c.text.slice(0, 300)), K("the price is the bundle's live rate (AED 695)", amounts(c.text).includes(695), "hallucination", amounts(c.text).join(","))] },
       { label: "confirm the card without auto-renewal", say: "__TOGGLES_NO_AUTORENEW__", expect: (c) => [...common(c), K("asks the billing form (name, email, phone, address) once, as one form", has(c, /```form/), "flow", c.text.slice(0, 300))] },
     ],
   },
@@ -227,9 +249,12 @@ const SCENARIOS: Scenario[] = [
 
 async function run(s: Scenario): Promise<ScenarioResult> {
   const history: Turn[] = []; let conversationId: string | undefined; let allTools: string[] = []; let allCitations = 0;
+  let signedIn = false;
+  if (s.authenticated && !TRUSTS_CLAIM) { conversationId = (await signInMock()) ?? undefined; signedIn = Boolean(conversationId); }
   const res: ScenarioResult = { id: s.id, title: s.title, purpose: s.purpose, locale: s.locale, authenticated: s.authenticated, tags: s.tags, steps: [], passed: 0, failed: 0 };
   let lastReply = "";
   for (const step of s.steps) {
+    if (step.unless && step.unless(lastReply)) continue;
     const locale = step.locale ?? s.locale;
     let say = step.say ?? "";
     if (say === "__TOGGLES__") say = answerToggles(lastReply, { auto_renew_consent: true, use_saved_details: true }) ?? "Yes, continue to payment.";
@@ -237,7 +262,7 @@ async function run(s: Scenario): Promise<ScenarioResult> {
     let settled: string | null = null;
     if (step.settlePayment) settled = await settle(lastReply);
     const body: Record<string, unknown> = { agentSlug: AGENT, userMessage: step.synthetic ?? say, locale, authenticated: s.authenticated, conversationId };
-    if (s.authenticated) body.userRef = MOCK_PERSONA_SUB; else body.mock = true;
+    if (s.authenticated) { if (TRUSTS_CLAIM) body.userRef = MOCK_PERSONA_SUB; } else body.mock = true;
     if (step.synthetic === "payment_settled") body.paymentSettled = true;
     if (step.synthetic === "account_pulse") body.pulse = true;
     const r = await chat(body);
@@ -249,6 +274,7 @@ async function run(s: Scenario): Promise<ScenarioResult> {
     history.push({ role: "user", text: step.synthetic ? `(${step.synthetic}${settled ? `, gateway ref ${settled}` : ""})` : say, at: new Date().toISOString(), synthetic: step.synthetic });
     history.push({ role: "assistant", text: r.text, at: new Date().toISOString(), ms: r.ms, tools, citations });
     const checks = step.expect ? step.expect(ctx) : common(ctx);
+    if (s.authenticated && !TRUSTS_CLAIM && res.steps.length === 0) checks.unshift(K("signed in as the UAE PASS test persona through the real sign-in flow", signedIn, "flow", "mock sign-in gave no conversation id"));
     if (step.settlePayment) checks.unshift(K("a gateway payment was opened and settled (simulated gateway)", settled !== null, "flow", lastReply.slice(0, 200)));
     res.steps.push({ label: step.label ?? say, user: step.synthetic ? `(${step.synthetic})` : say, synthetic: step.synthetic, reply: r.text, ms: r.ms, tools, citations, checks });
     for (const c of checks) c.ok ? res.passed++ : res.failed++;
