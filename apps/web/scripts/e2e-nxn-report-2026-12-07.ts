@@ -126,7 +126,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:1.3mm 2m
   <div>
     <div class="eyebrow">Emirates Post · Mira · PO Box assistant</div>
     <h1>End-to-end verification report</h1>
-    <p class="lead">Nine customer scenarios driven through the live conversation route in English and Arabic, signed in and as a guest, with every reply held to a hallucination and house-style rule set. The transcripts are reproduced in full.</p>
+    <p class="lead">${["Zero","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve"][R.scenarios.length] ?? R.scenarios.length} customer scenarios driven through the ${onStaging ? "staging deployment's" : "live"} conversation route in English and Arabic, signed in and as a guest, with every reply held to a hallucination and house-style rule set. The transcripts are reproduced in full.</p>
     <div class="tiles">
       <div class="tile ${R.failed ? "warn" : "ok"}"><div class="n">${R.passed}<span class="small muted">/${R.passed + R.failed}</span></div><div class="l">checks passed</div></div>
       <div class="tile ${pct(H) === 100 ? "ok" : "bad"}"><div class="n">${pct(H)}%</div><div class="l">hallucination checks passed (${H.filter((c) => c.ok).length}/${H.length})</div></div>
