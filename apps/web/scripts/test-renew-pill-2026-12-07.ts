@@ -22,5 +22,6 @@ const routeSrc = rf(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"
 const ONE_TAP = new RegExp(routeSrc.match(/const ONE_TAP_OPENER = \/(.*)\/i;/)![1]!, "i");
 check("the sentence is what the route recognises as the one-tap opener, in both languages", ONE_TAP.test(boxTapAsRenewPill("5200, Dubai", askedEn, nxn)) && ONE_TAP.test(boxTapAsRenewPill("33417", askedAr, nxn)));
 check("the route hands the model the pill for the customer's message", /boxTapAsRenewPill\(body\.userMessage, session\.history, agent\.definition\)/.test(route));
+check("a guest's \"Yes, that's me\" in a renewal continues the one-tap reply (no duration menu)", /IDENTITY_YES\.test\(message\) && \/renewal\/i\.test\(state\.journeyKey/.test(route) && /show no duration cards/.test(route));
 check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

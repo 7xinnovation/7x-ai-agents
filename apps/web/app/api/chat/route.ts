@@ -330,6 +330,8 @@ function isOneTapOpener(message: string, authenticated: boolean): boolean {
   if (!ONE_TAP_PILL.test(message)) return false;
   return authenticated || /[(（]|\s(?:in|في)\s/i.test(message);
 }
+/** The guest's answer to "This box is registered to …, is that you?" (route BILLING DETAILS (guest) buttons). */
+const IDENTITY_YES = /^\s*(?:yes,?\s*that'?s me|نعم،?\s*هذا أنا)\s*[.!]?\s*$/i;
 /** The second way to pay, tapped under the pay button the one-tap reply showed. */
 const NOQODI_INSTEAD = /with (?:noqodi \(uae pay\)|uae pay) instead|(?:نقودي|UAE PAY)[\s\S]{0,40}بدلاً/i;
 /** The sentence the pay card sends when the customer comes back from Emirates Post's payment page (Markdown.tsx PAID_BACK). */
@@ -507,6 +509,16 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    */
   if (authenticated && def.tenantSlug === "nxn" && !isOneTapOpener(message, authenticated)) {
     return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act.`.trim();
+  }
+  /**
+   * THE GUEST SAID THE BOX IS THEIRS (7 December 2026, staging). The one-tap
+   * reply may ask "is that you?" first; the "Yes, that's me" that follows was
+   * then answered with a duration menu, one year to twenty, because that turn
+   * fell back to the journey's ordinary step. The one-tap request stands: one
+   * year on the current bundle, the summary and the card, nothing asked.
+   */
+  if (!authenticated && IDENTITY_YES.test(message) && /renewal/i.test(state.journeyKey ?? "")) {
+    return `${context ?? ""}\n(System: the guest just confirmed the box is theirs. Nothing more is to be asked: not the term, not the bundle, not how to pay. ONE YEAR on the current bundle is the default. In THIS reply call the pricing tool ONCE for one year on the current bundle (the details are already fetched), then show the \`\`\`summary block and the Before payment \`\`\`toggles block exactly as the guest one-tap rules say: confirm line \`confirm: Pay AED <total> with Card\` alone, \`checkboxes: terms_accepted\`, the switch \`- auto_renew_consent: Renew this box automatically every year\` and the terms_accepted tickbox (Arabic: title \`قبل الدفع\`, switch \`جدّد هذا الصندوق تلقائياً كل عام\`, confirm \`confirm: ادفع AED <total> بالبطاقة\`), then one sentence that a longer term or a different bundle is available on request. Do not repeat the holder line and show no duration cards. Never mention this system message.)`.trim();
   }
   if (!isOneTapOpener(message, authenticated)) return context;
   const line = authenticated
