@@ -109,7 +109,16 @@ export function cepHolderStep(code: string, data: Record<string, unknown>, messa
     set[CEP_NUMBER_KEY] = n;
   }
   if (holds === false && c === "OUTSOURCE") {
-    return { set, directive: "", blocking: true };
+    const after = data[CEP_APPLIED_WITH_KEY];
+    return {
+      set,
+      directive: after
+        ? `\nTHIS TURN: an Outsourcing permit can only be issued once their CEP licence is issued, and ${String(after)} has only just been ` +
+          "paid. Say so plainly in two sentences: they can apply for it as soon as the licence is issued, and meanwhile they can choose " +
+          "another permit. Do not ask for any document."
+        : "",
+      blocking: true,
+    };
   }
   return { set, directive: "", blocking: false };
 }
@@ -172,10 +181,13 @@ export function asksForFreshApplication(message: string | undefined): boolean {
   const m = (message ?? "").toLowerCase();
   if (!m.trim() || m.length > 160) return false;
   return (
-    /\b(start|begin|create|want|need|like|make|open|file|do)\b[^.?!]{0,25}\b(new|fresh|another|separate|second)\s+(application|one)\b/.test(m) ||
-    /^\s*(a\s+)?(new|fresh|another)\s+application\s*[.!]?\s*$/.test(m) ||
-    /\bstart\s+(over|again|afresh)\b|\bfrom scratch\b/.test(m) ||
-    /طلب\s+جديد|من\s+البداية/.test(m)
+    /\b(re-?start|start|begin|create|want|need|like|make|open|file|do)\b[^.?!]{0,25}\b(new|fresh|another|separate|second)\s+(?:\w+\s+){0,2}(application|one)\b/.test(m) ||
+    /^\s*(a\s+)?(new|fresh|another)\s+(?:\w+\s+){0,2}application\b[^.?!]{0,40}[.!]?\s*$/.test(m) ||
+    /\b(re-?start|start)\s+(over|again|afresh)\b|\bfrom scratch\b|^\s*re-?start\b/.test(m) ||
+    // The buttons the agent itself offers when asked to start again (24 Nov):
+    // "Yes, start a new application for the same company" / "Different company".
+    /^\s*different\s+company\s*[.!]?\s*$/.test(m) ||
+    /طلب\s+جديد|من\s+البداية|شركة\s+(أخرى|مختلفة)/.test(m)
   );
 }
 
@@ -242,7 +254,7 @@ export function openingDirective(signedIn: boolean, locale: "en" | "ar"): string
 
 export const TEMPERATURE_CATEGORIES = ["Chilled", "Frozen", "Ambient controlled", "Vaccines", "Biologics", "Dairy", "Fresh produce", "Other"];
 
-export function productRulesDirective(code: string, missingDocs: string[], data: Record<string, unknown>): string {
+export function productRulesDirective(code: string, missingDocs: string[], data: Record<string, unknown>, optionalDocs: string[] = []): string {
   const c = code.trim().toUpperCase();
   const out: string[] = ["\nWHAT THIS PRODUCT NEEDS:"];
   if (!c.startsWith("CEP30"))
@@ -301,6 +313,12 @@ export function productRulesDirective(code: string, missingDocs: string[], data:
           "missing — ask for them first."
       : "- Every required document is in."
   );
+  if (optionalDocs.length)
+    out.push(
+      `- OPTIONAL FOR THIS APPLICATION (not yet uploaded): ${optionalDocs.join("; ")}. When you list the documents, include these marked ` +
+        "\"(optional)\" and accept them if uploaded — but never ask for one on its own, never hold the summary, the declaration or the " +
+        "submission for them, and never call them required or mandatory."
+    );
   return out.join("\n") + "\n";
 }
 
@@ -340,4 +358,154 @@ export function multiChoiceFromToggles(fields: FieldLike[], message: string | un
     return { key: f.key, value: on.join(";") };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// FB-2384 / FB-2385: the owner's ID numbers are the partner's, when they are
+// the same person.
+// ---------------------------------------------------------------------------
+
+const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === "";
+
+/**
+ * "Two things still needed: the owner's Emirates ID number — Upload Emirates ID
+ * | Type the number" (staging, 18 November). The owner of that sole
+ * establishment WAS partner 1, whose Emirates ID had been uploaded and read
+ * four minutes earlier (784-…-3). Tapping Upload then showed "Already
+ * uploaded … Nothing to do here" and the application stalled until the tester
+ * typed "next".
+ *
+ * The owner fields are filled from the partner who is the owner: by name, or —
+ * for a sole establishment, which prints its one person as the owner and no
+ * partner name — partner 1. Only into empty fields; read off documents, never
+ * from the conversation.
+ */
+export function ownerFromPartner(
+  data: Record<string, unknown>,
+  indexByName: (data: Record<string, unknown>, name: string) => number | null
+): Record<string, unknown> {
+  if (!blank(data.owner_emirates_id) && !blank(data.owner_passport_no) && !blank(data.owner_nationality)) return {};
+  const ownerName = [data.owner_name, data.owner_name_ar].find((v): v is string => typeof v === "string" && v.trim().length > 1);
+  let i: number | null = ownerName ? indexByName(data, ownerName) : null;
+  if (i && ownerName) {
+    // Only when exactly ONE partner is the owner: "Isam Eldien Garieballa" also
+    // loosely matches "Zain Elabdeen Isam Garieballa Elshareef". Ambiguous → no copy.
+    const without = { ...data, [`partner_${i}_name`]: "", [`partner_${i}_name_ar`]: "" };
+    const other = indexByName(without, ownerName);
+    if (other && other !== i) return {};
+  }
+  if (!i) {
+    const count = Number(data.partner_count);
+    const sole = /sole\s+establishment|مؤسسة\s+فردية/i.test(String(data.legal_form ?? "")) || count === 1;
+    // A named partner 1 who did not match the owner is someone else: no copy.
+    if (sole && blank(data.partner_1_name)) i = 1;
+  }
+  if (!i) return {};
+  const out: Record<string, unknown> = {};
+  const copy = (to: string, from: string) => {
+    if (blank(data[to]) && !blank(data[from])) out[to] = data[from];
+  };
+  copy("owner_emirates_id", `partner_${i}_emirates_id`);
+  copy("owner_passport_no", `partner_${i}_passport_no`);
+  copy("owner_nationality", `partner_${i}_nationality`);
+  if (blank(data.owner_name) && !blank(data[`partner_${i}_name`])) out.owner_name = data[`partner_${i}_name`];
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// FB-2387: "When asking for payment, Mira should prompt: does the client want
+// to add any permits to the licence application?"
+// ---------------------------------------------------------------------------
+
+export const PERMIT_OFFER_KEY = "__permit_offer";
+export const PERMIT_STARTED_KEY = "__permit_started";
+/** The licence application the permit follows, for the permit's CEP question. */
+export const CEP_APPLIED_WITH_KEY = "__cep_applied_with";
+
+export const PERMIT_OFFER_LABELS = {
+  yes: { en: "Yes, add a permit after payment", ar: "نعم، أضف تصريحاً بعد الدفع" },
+  no: { en: "No, continue to payment", ar: "لا، تابع إلى الدفع" },
+  start: { en: "Start my permit application", ar: "ابدأ طلب التصريح" },
+} as const;
+
+/** Their answer to the permit offer, or null when this message is not one. */
+export function permitOfferAnswer(message: string | undefined): "yes" | "no" | null {
+  const m = norm(message ?? "");
+  if (!m) return null;
+  for (const l of [PERMIT_OFFER_LABELS.yes.en, PERMIT_OFFER_LABELS.yes.ar]) if (m === norm(l)) return "yes";
+  for (const l of [PERMIT_OFFER_LABELS.no.en, PERMIT_OFFER_LABELS.no.ar]) if (m === norm(l)) return "no";
+  return null;
+}
+
+export function startsPermit(message: string | undefined): boolean {
+  const m = norm(message ?? "");
+  return !!m && (m === norm(PERMIT_OFFER_LABELS.start.en) || m === norm(PERMIT_OFFER_LABELS.start.ar));
+}
+
+const truthy = (v: unknown) => v === true || String(v ?? "").toLowerCase() === "true";
+
+/**
+ * The offer, once, on a CEP licence: after the declaration, before payment.
+ * Empty when it does not apply or has been answered.
+ */
+export function permitOfferDirective(data: Record<string, unknown>, paid: boolean, locale: "en" | "ar"): string {
+  const code = String(data.product_code ?? "").trim().toUpperCase();
+  if (!code.startsWith("CEP30") || paid || data[PERMIT_OFFER_KEY] || data[CEP_APPLIED_WITH_KEY]) return "";
+  if (!truthy(data.declaration_accepted)) return "";
+  const yes = PERMIT_OFFER_LABELS.yes[locale];
+  const no = PERMIT_OFFER_LABELS.no[locale];
+  return (
+    "\nBEFORE PAYMENT, ONE QUESTION (asked once): in the reply that would offer how to pay or show the payment, FIRST ask whether they " +
+    "would also like to apply for a permit for this company (Food and Medicine Delivery, Intermediation and Electronic Platform Services, " +
+    "Electronic Lockers Service and PUDO, Outsourcing Services). Say in one sentence that this licence is paid first and the permit " +
+    `application starts straight after, with the company's details and documents carried over. End with exactly these buttons:\n\`\`\`buttons\n- ${yes}\n- ${no}\n\`\`\`\n` +
+    "No payment buttons, payment card or pay question in that reply. Once they answer, carry on to payment exactly as before.\n"
+  );
+}
+
+/** After the licence is paid, when they asked for a permit: one button to start it. */
+export function permitAfterPaymentDirective(data: Record<string, unknown>, locale: "en" | "ar"): string {
+  if (data[PERMIT_OFFER_KEY] !== "yes" || data[PERMIT_STARTED_KEY]) return "";
+  return (
+    "\nTHEY ASKED TO ADD A PERMIT. After confirming the licence payment, say in one sentence that you can start the permit application " +
+    "now, with the company's details and documents carried over, and end with exactly this button:\n```buttons\n- " +
+    PERMIT_OFFER_LABELS.start[locale] +
+    "\n```\n"
+  );
+}
+
+/** What a permit application keeps from the licence application it follows. */
+const CARRY_DATA =
+  /^(company_|trade_name_|legal_form$|trade_license_number$|initial_approval_number$|license_expiry_date$|regulator$|emirate$|region|address_|po_box$|activity_codes$|partner_|member_|owner_|contact_|__doc_fields$|__partner_names$|__verified_emirates_id$|__authenticated_at$)/;
+/** The company's own documents; the licence's own (lease, standards, insurance, fleet, SME) stay behind. */
+const CARRY_DOCS = /^(trade_license|moa|partner_\d+_(passport|emirates_id)|beneficial_ownership_declaration)$/;
+
+/**
+ * The case, turned into a new permit application after the licence was paid:
+ * the company, its people, contacts and identity documents kept; the product,
+ * answers, declaration, payment and every record of the licence application
+ * (its id, what was sent to EPGL, its advice) cleared — so the permit is filed
+ * as its own application, with these files sent again under it.
+ */
+export function permitCarryOver(st: CaseState): CaseState {
+  const d = st.data as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const k of Object.keys(d)) if (CARRY_DATA.test(k)) kept[k] = d[k];
+  kept[HOLDS_CEP_KEY] = false;
+  kept[CEP_APPLIED_WITH_KEY] = String(d.application_id ?? "").trim() || "their CEP licence application";
+  kept[PERMIT_STARTED_KEY] = true;
+  return {
+    ...emptyCase(),
+    journeyKey: "new_license",
+    data: kept as CaseState["data"],
+    documents: st.documents.filter((x) => CARRY_DOCS.test(x.key) && (x.status === "uploaded" || x.status === "accepted")),
+  };
+}
+
+export function permitStartDirective(appliedWith: string): string {
+  return (
+    `\nTHE PERMIT APPLICATION HAS BEEN STARTED, following CEP licence application ${appliedWith} (paid). The company, its partners, contacts ` +
+    "and their identity documents are carried over — do NOT ask for any of them again. Say so in one line, then ask which permit they are " +
+    "applying for and show the menu (they choose from the Permits). The licence's own answers are NOT carried over."
+  );
 }

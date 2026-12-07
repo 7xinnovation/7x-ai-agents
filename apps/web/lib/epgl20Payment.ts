@@ -128,6 +128,27 @@ async function post(c: Creds, path: string, body: unknown, tool: string): Promis
   return { status: res.status, text: await res.text() };
 }
 
+/**
+ * A read against the same org with the same token — EPGL's register and the
+ * Account describe (lib/epglRegister). Reads only: a GET is safe to replay on a
+ * 401, which is the one retry it gets.
+ */
+export async function epgl20Get(agentId: string, env: EnvKey, path: string, tool: string): Promise<{ status: number; text: string }> {
+  const c = await creds(agentId, env);
+  const run = async (t: string) =>
+    trackedFetch(
+      `${c.baseUrl}${path}`,
+      { headers: { Authorization: `Bearer ${t}`, Accept: "application/json" } },
+      { agentId: c.agentId, environment: c.env, integration: "EPGL New Regulation", tool }
+    );
+  let res = await run(await token(c));
+  if (res.status === 401) {
+    cached = null;
+    res = await run(await token(c));
+  }
+  return { status: res.status, text: await res.text() };
+}
+
 // ---------------------------------------------------------------- bodies
 //
 // Kept as exported pure functions so a test can assert the shape without a

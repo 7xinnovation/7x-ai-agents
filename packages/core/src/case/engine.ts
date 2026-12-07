@@ -106,6 +106,15 @@ export function setDocument(
  * twin should fill. Quoted literals are not field names.
  */
 const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "null", "undefined"]);
+/**
+ * Is a document optional for THIS application? `optionalWhen` holds — any one
+ * of them, for a list — once every field it names is known.
+ */
+export function optionalNow(optionalWhen: string | string[] | undefined, data: Record<string, unknown>): boolean {
+  const list = Array.isArray(optionalWhen) ? optionalWhen : optionalWhen ? [optionalWhen] : [];
+  return list.some((c) => !!c.trim() && conditionDecidable(c, data) && evalCondition(c, data));
+}
+
 export function conditionDecidable(condition: string | undefined, data: Record<string, unknown>): boolean {
   const c = condition?.trim();
   if (!c) return true;
@@ -185,6 +194,9 @@ export function recomputeReadiness(agent: AgentDefinition, stateIn: CaseState): 
        */
       if (reqDoc.requirement === "optional") continue;
       if (reqDoc.requirement === "conditional" && !reqDoc.condition?.trim()) continue;
+      // Optional for this application (see DocumentRequirement.optionalWhen):
+      // only once every field it names is known, like a condition.
+      if (optionalNow(reqDoc.optionalWhen, state.data)) continue;
       /**
        * NOT BEFORE THE CONDITION CAN BE ANSWERED.
        *

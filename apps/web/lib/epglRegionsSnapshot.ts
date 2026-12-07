@@ -1,0 +1,18 @@
+/**
+ * EPGL's restricted Account picklists on the New Regulation org, as read from
+ * `sobjects/Account/describe` on their sandbox on 30 November 2026:
+ * EPG_Emirates__c, and EPG_Region__c, which depends on it (validFor decoded).
+ *
+ * Only the fallback: lib/epglRegister reads the live list and uses this when
+ * the describe cannot be had. Regenerate rather than hand-edit.
+ */
+export const EPGL_REGIONS_SNAPSHOT: Record<string, string[]> = {
+  "Abudhabi": ["Al Shahama", "Bani Yas", "Abu Dhabi island", "Musaffah", "Al Batayih", "Al Dhaid", "Al Soor", "Al Muroor Area", "Al Ghuwaifat", "Al Sila", "Al Qattrah", "Abu Dhabi", "Al Danah", "Al Hisn", "Al Khalidiyah", "Al Nahyan", "Mafraq", "Mohamed Bin Zayed City", "Shakhbout City"],
+  "Al Ain": ["Al Souq", "Industrial Area", "Al Ain"],
+  "Dubai": ["Al Rashidiya", "Al Karama", "Al Bada'a", "Al Barsha", "Al Hudaiba", "Al Hamriya", "Al Khabaisi", "Business Bay", "Al Khawaneej", "Al Raffa", "Al Rigga", "Al Satwa", "Al Souq Al Kabeer", "Al Dhagaya", "Al Twar", "Al aweer Fruits market", "Garhoud", "Al Qusais", "Al Quoz", "Muhaisnah", "International City", "Al Murar", "Al Muraqqabat", "Trade Centre", "Al Musalla", "Muteena", "Al Mamzar", "Al Mankhool", "Dry Port", "Nakheel", "Umm Ramool", "Umm Hurair", "Jumeirah Lakes", "Port Said", "Jebel Ali", "Ras Al Khor", "Riggat Al Buteen", "Sieh Shuaib", "Sheikh Zayed Rd", "Airport Rd", "Oud Metha", "Freij Murar", "Business Village", "Dubai Investments Park", "Dubai Maritime City", "Dubai Production City", "Al Maktoum International Airport", "Naif", "Port Rashid", "Nadd Al Hamar", "Nad Al Sheba", "Hor Al Anz", "Dubai Silicon Oasis", "Dubai south", "Free Zone", "Cargo Village", "Al Ras", "Sheikh Mohammed bin Rashid Blvd", "Al Nahda", "Lahbab", "Al Aweer", "Jumeriah", "Mirdif", "Nadd hessa", "Corniche Deira", "Abu Hail", "Al Baraha", "Al Waheda", "Al Warqa"],
+  "Sharjah": ["Industrial Area", "Al Mahatah", "Al Musalla", "Al Batayih", "Al Dhaid", "Al Soor", "Al Shuwaihean", "Industrial Area 18", "Industrial Area 1", "Industrial Area 17", "Industrial Area 7", "Al Azra", "Al Ghuwair", "Al Qadisiya", "Al Qasimia", "Al Manakh", "Mansoura", "Free Zone", "Al Nasserya", "Al Naba'ah", "Al Yarmook", "Um Altaraffa", "Abu Shagara", "Bu Tina", "Muwailih", "Maysaloon", "Al Nahda", "Al Majaz", "Al Wahda St", "Al Khan", "Al  Darari", "Al Ruqa Al Hamra", "Sharq / Khor Fakkan", "Al Sajaa", "Al Mahatta", "Al Madam", "Al Mareija", "Maleha", "Kalba Industrial", "Al Nasiriyah", "Al Nad", "Bu Danig", "Hoshi", "Industrial Area 10", "Industrial Area 11", "Industrial Area 12", "Industrial Area 13", "Industrial Area 2", "Industrial Area 3", "Industrial Area 4", "Sharjah International Airport", "Khalid Port"],
+  "Ajman": ["Industrial Area", "Al Nakhil", "Al Bustan", "Al Jarf", "Al Rashidiya", "Al Rifa'ah", "Al Rawda", "Al Zahia", "Al Alia", "Al Karama", "Al Muwaihat", "Nuaimiya", "liwara", "Al Muaihat ", "Hamidiya", "Al Rumailah"],
+  "Umm Al Quwain": ["Industrial Area", "Al Bateen", "Al Raas", "Al Riqqah", "Old Souk", "Al Fisht", "Al Madar", "Al Nekheila", "Al Ittihad St", "Al Musalla", "Umm Al Thuoob", "Al Salamah"],
+  "Ras Al-Khaimah": ["Julphar Tower", "Al Juwais", "Al Hudiabah", "Al Kharran", "Aldfan", "Diqdaqah", "Main Street", "Al Dhait", "Al Uraibi", "Al Fayah", "Alfulaya", "Al Qusaidat", "Al Mamoura", "Al Nakheel", "Julphar", "Dahan", "Ras Al-Khaimah area", "Suhaila", "Madina Sheikh Saqr bin Mohammed", "Al Rams", "Sha'am"],
+  "Al Fujairah": ["Al Souq", "Alsheria", "Al Mahatah", "Dibba Al Fujairah", "Al Muntazah St", "City center", "Masabb", "Rugelath", "Al Hayl", "Mirbah", "Qidfa", "Mursheed", "Al Ghurfa", "Mraisheed", "Sakamkam"],
+};

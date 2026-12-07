@@ -148,10 +148,34 @@ export function productDerived(code: string): { product_family: string; product_
  * Filled here, only while empty: a customer who says they carry heavier and
  * has it recorded is not overwritten.
  */
-export function productDefaults(code: string, data: Record<string, unknown>): Record<string, unknown> {
+export function productDefaults(code: string, data: Record<string, unknown>, message?: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const w = data.declared_max_shipment_weight_kg;
   if (productDerived(code).product_family === "CEP30" && (w === undefined || w === null || w === "")) out.declared_max_shipment_weight_kg = 30;
+  /**
+   * TRACKING AND CONSIGNMENT NOTES ARE NOT APPLICATION QUESTIONS (FB-2383,
+   * 24 November 2026: "Questions regarding tracking system/consignments are not
+   * required for application stage").
+   *
+   * EPGL's catalogue still marks Affirms_Shipment_Tracking__c and
+   * Affirms_Consignment_Notes__c required on a CEP30 application, so they are
+   * not dropped: they are recorded as affirmed when the applicant accepts the
+   * Declaration & Undertaking, which commits them to operate under EPGL's
+   * licensing terms. Never before that acceptance, and never over an answer
+   * already recorded.
+   */
+  // Recorded, or being accepted in this very message (the tickbox's confirm) —
+  // the submit can follow in the same turn, before the model records it.
+  const accepted =
+    data.declaration_accepted === true ||
+    String(data.declaration_accepted ?? "").toLowerCase() === "true" ||
+    /declaration\s+(?:and|&)\s+undertaking[^:\n]*:\s*(?:yes|نعم)\b|(?:الإقرار|إقرار)[^:\n]{0,40}:\s*(?:yes|نعم)/i.test(message ?? "");
+  if (productDerived(code).product_family === "CEP30" && accepted) {
+    for (const k of ["affirms_shipment_tracking", "affirms_consignment_notes"]) {
+      const v = data[k];
+      if (v === undefined || v === null || v === "") out[k] = true;
+    }
+  }
   return out;
 }
 
@@ -345,21 +369,51 @@ export function noUploadBeforeProductGuard(active: () => boolean, options: () =>
     menuShown = true;
     return canonicalProductBlock(opts, locale());
   });
+  // The menu written as BUTTONS — the products themselves, or a "Licences |
+  // Permits" pair to pick a group first — is the menu too, and goes out as the
+  // catalogue's cards (Haiku 5.5 on staging, 25 Nov: the grid became buttons).
+  const buttons = fencedGuard("```buttons", (block) => {
+    if (!active()) return block;
+    const opts = options();
+    if (opts.length < 2) return block;
+    const lines = block.split("\n").slice(1).map((l) => l.replace(/^[\s-]+/, "").trim()).filter((l) => l && !l.startsWith("```"));
+    const groupsOnly = lines.length > 0 && lines.every((l) => GROUP_PICK.test(l));
+    if (!groupsOnly && !isProductMenu("```cards" + block.slice("```buttons".length), opts)) return block;
+    if (menuShown) return "";
+    menuShown = true;
+    return canonicalProductBlock(opts, locale());
+  });
+  // And no menu at all: the service question asked with nothing under it
+  // (staging, 25 Nov). The question is the system's own wording, so seeing it
+  // with no menu in the reply is enough to add the menu after it.
+  let said = "";
+  const note = (out: string) => {
+    said += out;
+    if (out.includes(OPEN) && isProductMenu(out.slice(out.indexOf(OPEN)), options())) menuShown = true;
+    return out;
+  };
   // The cards guard runs first, so a menu the model wrote is seen (and
   // normalised) before any upload block after it.
   return {
     push(d: string): string {
-      const out = watch.push(d);
-      if (out.includes(OPEN) && isProductMenu(out.slice(out.indexOf(OPEN)), options())) menuShown = true;
-      return upload.push(out);
+      return upload.push(buttons.push(note(watch.push(d))));
     },
     flush(): string {
-      const out = watch.flush();
-      if (out.includes(OPEN) && isProductMenu(out.slice(out.indexOf(OPEN)), options())) menuShown = true;
-      return upload.push(out) + upload.flush();
+      let out = upload.push(buttons.push(note(watch.flush()))) + upload.push(buttons.flush()) + upload.flush();
+      const opts = options();
+      if (active() && !menuShown && opts.length >= 2 && SERVICE_ASKED.test(said + out)) {
+        menuShown = true;
+        out += `\n\n${canonicalProductBlock(opts, locale())}`;
+      }
+      return out;
     },
   };
 }
+
+/** A "pick a group first" button: Licences or Permits, in either language. */
+const GROUP_PICK = /^(?:\*\*)?(?:licen[cs]es?|permits?|التراخيص|التصاريح)(?:\*\*)?$/i;
+/** The service question, in the system's wording (epgl20Journey SERVICE_QUESTION) or close to it. */
+const SERVICE_ASKED = /which (?:service|licen[cs]e(?: or permit)?) are you applying for\??|ما الخدمة التي تتقدم بطلب للحصول عليها/i;
 
 /** Two streaming guards as one: `first` runs, then `second` on what it let out. */
 export function chainGuards(

@@ -17,6 +17,7 @@
  * "One at a time" is the flow as it was.
  */
 import { tr, evalCondition, type AgentDefinition, type CaseState } from "@dialog/config";
+import { conditionDecidable, optionalNow } from "@dialog/core";
 import { recomputeReadiness, type SlotCandidate } from "@dialog/core";
 import { productDerived } from "./productCards";
 
@@ -184,6 +185,28 @@ export function missingDocuments(def: AgentDefinition, state: CaseState, locale:
     .map((m) => ({ key: m.key, label: labels.get(m.key) ?? m.key }));
 }
 
+/**
+ * Documents this application accepts but does not wait on — optional by
+ * `optionalWhen` (FB-2380 General licences, FB-2388 verified CEP holders) —
+ * that have not been uploaded. Offered marked optional, never demanded.
+ */
+export function optionalDocuments(def: AgentDefinition, state: CaseState, locale: "en" | "ar"): { key: string; label: string }[] {
+  const raw = state.data as Record<string, unknown>;
+  const code = typeof raw.product_code === "string" ? raw.product_code : "";
+  const data = code ? { ...raw, ...productDerived(code) } : raw;
+  const journey = def.journeys.find((j) => j.key === (state.journeyKey ?? "new_license")) ?? def.journeys[0];
+  const held = new Set(state.documents.filter((d) => d.status === "uploaded" || d.status === "accepted").map((d) => d.key));
+  const out: { key: string; label: string }[] = [];
+  for (const s of journey?.steps ?? [])
+    for (const d of s.documents) {
+      if (!d.optionalWhen || held.has(d.key)) continue;
+      if (!optionalNow(d.optionalWhen, data)) continue;
+      if (d.condition && (!conditionDecidable(d.condition, data) || !evalCondition(d.condition, data))) continue;
+      out.push({ key: d.key, label: tr(d.label, locale) });
+    }
+  return out;
+}
+
 const BATCH_BLOCK = "```upload\nkey: batch\n```";
 
 /** Before the licence is chosen: that, and nothing else. */
@@ -229,6 +252,12 @@ export function epgl20ConductDirective(productCode: string | null, locale: "en" 
     "first with its own buttons, wait for the reply, then ask the next.\n" +
     `- ${chosen}NEVER ASK ABOUT SHIPMENT WEIGHT. Every CEP licence covers documents and parcels up to 30 kg and that is recorded automatically. ` +
     "Mention the limit only if they say themselves that they carry heavier.\n" +
+    // FB-2383: not application-stage questions; recorded from the declaration.
+    "- NEVER ASK about shipment tracking, tracking systems or consignment notes — they are covered by the Declaration & Undertaking and recorded " +
+    "for you when it is accepted. Never list them in a summary as questions or answers.\n" +
+    (productCode && productCode.trim().toUpperCase() !== "FOODMED"
+      ? "- NEVER ASK whether they will deliver food or medicine, or about cold chain: those belong to the Food and Medicine Delivery licence, not this one.\n"
+      : "") +
     "- A passport or Emirates ID already uploaded for a person — as partner, owner or anyone else — is never asked for again for another role " +
     "(the authorised signatory, say). Use the one on file.\n" +
     "- TIMES ARE IN WORKING DAYS. After payment the application goes to EPGL for review, which takes about one working day (8 working hours)" +
@@ -250,10 +279,12 @@ export function modeChoiceDirective(locale: "en" | "ar"): string {
 }
 
 /** They chose the batch: the list, and one control. */
-export function batchStartDirective(missing: { label: string }[], locale: "en" | "ar"): string {
+export function batchStartDirective(missing: { label: string }[], locale: "en" | "ar", optional: { label: string }[] = []): string {
   return (
     "\nTHIS TURN: they chose to upload all their documents at once. List the documents this application needs as a short bulleted list — " +
-    `exactly these, in this order: ${missing.map((d) => d.label).join("; ") || "(none outstanding)"}. Tell them to select all of them together ` +
+    `exactly these, in this order: ${missing.map((d) => d.label).join("; ") || "(none outstanding)"}` +
+    (optional.length ? `, then, marked "(optional)", ${optional.map((d) => d.label).join("; ")}` : "") +
+    `. Tell them to select all of them together ` +
     `(PDF or photos), and that you will sort each file into place and tell them if anything is missing. End with exactly this block and no other upload block:\n${BATCH_BLOCK}\n` +
     `Reply in ${locale === "ar" ? "Arabic" : "English"}.`
   );

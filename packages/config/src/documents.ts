@@ -14,6 +14,17 @@ export const DocumentRequirement = z.object({
   requirement: z.enum(["mandatory", "conditional", "optional"]),
   // Only requested when this expression is truthy against the case data.
   condition: z.string().optional(),
+  /**
+   * Still accepted, still offered, but never waited on when this holds — the
+   * same tiny grammar as `condition`. A document can be required for one
+   * product and optional for another (EPGL 2.0, FB-2380: on a General CEP
+   * licence the Beneficial Ownership Declaration, the Lease Contract and the
+   * Operational Standards Self-declaration are no longer mandatory), or
+   * already held by the regulator (FB-2388: a verified CEP licence holder's
+   * company documents). A list means ANY of them: deliberately separate from
+   * `condition`, which stays a single conjunction.
+   */
+  optionalWhen: z.union([z.string(), z.array(z.string())]).optional(),
   acceptedFormats: z.array(z.string()).default(["pdf", "png", "jpg"]),
   maxSizeMb: z.number().default(10),
   /**
