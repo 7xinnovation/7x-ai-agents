@@ -461,7 +461,14 @@ export const RailContext = React.createContext<{ title: string; step?: number; s
 export function Rail({ children, title: own }: { children: React.ReactNode; title?: string }) {
   const rail = React.useContext(RailContext);
   const title = own ?? rail.title;
-  const dots = rail.steps && rail.steps > 1 ? rail.steps : 0;
+  /**
+   * NO DOTS (FB-2508, 7 December 2026). Under a single card, three dots read
+   * as "swipe for more pages" and there were none — and they were wrong as
+   * progress too, still on the first step at the Declaration. Kept switchable
+   * rather than deleted, off.
+   */
+  const SHOW_DOTS = false;
+  const dots = SHOW_DOTS && rail.steps && rail.steps > 1 ? rail.steps : 0;
   return (
     <div className={`dlg-rail${title ? "" : " is-plain"}`}>
       {title ? <div className="dlg-rail-head">{title}</div> : null}

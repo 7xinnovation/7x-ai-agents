@@ -1585,10 +1585,14 @@ export function Experience({
       // to sign in again — see dismissedHostToken. Pressing Sign in is a request
       // to choose an identity, not consent to the previous one.
       if (isDismissed(token)) return;
-      uaePass.current = token;
       // Reflect the sign-in now rather than at the next message. The token is
       // verified SERVER-side before the UI changes -- a host that hands us junk
       // leaves the widget signed out, which is the honest outcome.
+      //
+      // AND IT IS ONLY KEPT ONCE IT IS VERIFIED (FB-2498, 7 December 2026). It
+      // used to be stored before the check, so a token the check refused still
+      // rode on every message: the chat signed the conversation in ("Hi
+      // ADOLPHE, I have you logged in") while the header said "Sign in".
       void (async () => {
         try {
           const res = await fetch("/api/uaepass/host", {
@@ -1604,7 +1608,11 @@ export function Experience({
              */
             body: JSON.stringify({ agent: activeRef.current ?? agent.slug, token, cid: convId.current ?? undefined }),
           });
-          if (!res.ok) return;
+          if (!res.ok) {
+            if (uaePass.current === token) uaePass.current = undefined;
+            return;
+          }
+          uaePass.current = token;
           setAuthenticated(true);
           setAuthReason(null);
           setSignedInPulse(true);
@@ -2831,6 +2839,9 @@ export function Experience({
         }
         if (ev.type === "session") {
           convId.current = ev.conversationId;
+          // The header follows the server (FB-2498): a conversation the server
+          // signed in is shown signed in, with its profile menu to sign out.
+          if (ev.authenticated === true && !ev.expired) setAuthenticated(true);
           if (masterSlug && activeRef.current) {
             try {
               window.localStorage.setItem(convMapKey, JSON.stringify({ ...readConvMap(), [activeRef.current]: ev.conversationId }));

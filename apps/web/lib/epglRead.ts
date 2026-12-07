@@ -278,25 +278,84 @@ export async function epglAuth(agentId: string, env: EnvKey): Promise<{ baseUrl:
   };
 }
 
-async function query<T>(agentId: string, env: EnvKey, soql: string): Promise<T[]> {
+/**
+ * A FIELD ONE ORG HAS AND ANOTHER HAS NOT (7 December 2026).
+ *
+ * EPG_Form_9_penalty_charges__c was added to the company read on 15 September
+ * after measuring it on their sandbox. Production Salesforce has no such field,
+ * and SOQL refuses the whole query over one unknown column — so every company
+ * lookup on production failed, 217 times on 7 December alone, and signed-in
+ * applicants were told "the automatic company lookup is unavailable".
+ *
+ * A column Salesforce names as missing is dropped and the query run again, and
+ * remembered per org so the next query does not pay for the same 400. Only
+ * SELECTed columns are dropped; a missing column anywhere else is a real fault
+ * and still throws.
+ */
+const missingColumns = new Map<string, Set<string>>();
+
+/** `soql` without the SELECTed column `field` (bare or through a relationship). */
+export function withoutColumn(soql: string, field: string): string {
+  const f = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const col = `(?:\\w+__r\\.)?${f}`;
+  return soql
+    .replace(new RegExp(`,\\s*${col}(?=\\s*(?:,|FROM\\b))`, "i"), "")
+    .replace(new RegExp(`(SELECT\\s+)${col}\\s*,\\s*`, "i"), "$1");
+}
+
+/**
+ * A GET against the 1.x org with its own token — for a describe, where SOQL
+ * cannot reach (the region picklist, lib/epglRegister).
+ */
+export async function epglGet(agentId: string, env: EnvKey, path: string, tool: string): Promise<{ status: number; text: string }> {
   const c = await creds(agentId, env);
   const run = async (bearer: string) =>
     trackedFetch(
-      `${c.baseUrl}/services/data/${API_VERSION}/query?q=${encodeURIComponent(soql)}`,
+      `${c.baseUrl}/services/data/${API_VERSION}${path}`,
       { headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json" } },
-      { agentId, environment: env, integration: "EPGL Salesforce", tool: "epgl_soql_query" }
+      { agentId, environment: env, integration: "EPGL Salesforce", tool }
     );
   let res = await run(await token(c));
   if (res.status === 401) {
-    cached = null; // token revoked or expired early — mint once more
+    cached = null;
     res = await run(await token(c));
   }
-  if (!res.ok) {
-    const detail = (await res.text()).slice(0, 200);
-    throw new Error(`Salesforce query failed (HTTP ${res.status}): ${detail}`);
+  return { status: res.status, text: await res.text() };
+}
+
+async function query<T>(agentId: string, env: EnvKey, soql: string): Promise<T[]> {
+  const c = await creds(agentId, env);
+  const gone = missingColumns.get(c.baseUrl) ?? new Set<string>();
+  missingColumns.set(c.baseUrl, gone);
+  const shaped = () => [...gone].reduce((q, f) => withoutColumn(q, f), soql);
+  const run = async (bearer: string) =>
+    trackedFetch(
+      `${c.baseUrl}/services/data/${API_VERSION}/query?q=${encodeURIComponent(shaped())}`,
+      { headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json" } },
+      { agentId, environment: env, integration: "EPGL Salesforce", tool: "epgl_soql_query" }
+    );
+  for (let attempt = 0; ; attempt++) {
+    let res = await run(await token(c));
+    if (res.status === 401) {
+      cached = null; // token revoked or expired early — mint once more
+      res = await run(await token(c));
+    }
+    if (res.ok) {
+      const json = (await res.json()) as { records?: T[] };
+      return json.records ?? [];
+    }
+    const text = await res.text();
+    const miss = /No such column '([A-Za-z0-9_]+)'/.exec(text)?.[1];
+    if (res.status === 400 && miss && attempt < 5 && !gone.has(miss)) {
+      const before = shaped();
+      gone.add(miss);
+      if (shaped() !== before) {
+        console.warn(`[epgl] ${c.baseUrl} has no column ${miss} — dropped from its reads`);
+        continue;
+      }
+    }
+    throw new Error(`Salesforce query failed (HTTP ${res.status}): ${text.slice(0, 200)}`);
   }
-  const json = (await res.json()) as { records?: T[] };
-  return json.records ?? [];
 }
 
 const COMPANY_FIELDS =

@@ -818,6 +818,24 @@ export async function dispatchTool(
     case "collect_field": {
       const fieldKey = String(input.key);
       /**
+       * AN ARABIC FIELD HOLDS ARABIC (FB-2500, 7 December 2026).
+       *
+       * A new-licence summary showed the company's English name in the Arabic
+       * rows, and that is what Salesforce would have been sent. A value for an
+       * `_ar` field with Latin letters and no Arabic ones is the English name
+       * copied across, never a reading of the licence.
+       */
+      if (/_ar$/.test(fieldKey) && typeof input.value === "string" && /[A-Za-z]/.test(input.value) && !/[؀-ۿ]/.test(input.value)) {
+        return {
+          result:
+            `NOT RECORDED. ${fieldKey} is the ARABIC text, and "${input.value}" is not Arabic. Use the Arabic name exactly as printed on the document; ` +
+            "if no Arabic name has been read, leave this field out and do not show an Arabic row with the English name in it.",
+          state,
+          events,
+          isError: true,
+        };
+      }
+      /**
        * A PARTNER IS NOT NON-RESIDENT BECAUSE OF THEIR PASSPORT.
        *
        * "Non Resident" waives the Emirates ID, so it is the one value in this

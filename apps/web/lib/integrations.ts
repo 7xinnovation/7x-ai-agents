@@ -92,7 +92,7 @@ import { registrationFees, observedRents, observedServices, rememberFees, feesIn
 import { gatewayOrderState } from "./gatewayOrder";
 import { renewalChoices, upgradesAmong, describeBundle, type RenewalBundle } from "./renewalBundles";
 import { isManagementPath, boxNumberIn, mayManage } from "./boxOwnership";
-import { withEpglFieldNames, postalActivityCodes } from "./epglFields";
+import { withEpglFieldNames, postalActivityCodes, epglLicenceItemCreates, withLicenceRegion, withoutLatinArabicNames } from "./epglFields";
 
 export type EnvKey = "staging" | "production";
 
@@ -1468,6 +1468,11 @@ export async function buildApiTools(
     epglApplicationId?: () => string | null;
     /** The case's collected values, read at the moment of the call (the region match, FB-2386). */
     epglCaseData?: () => Record<string, unknown>;
+    /**
+     * The documents this case still owes, by their customer-facing names — the
+     * journey's mandatory slots whose conditions hold (FB-2499).
+     */
+    epglMissingDocuments?: () => { key: string; label: string }[];
     /**
      * What EPGL said about each document the create call carried.
      *
@@ -3331,6 +3336,55 @@ export async function buildApiTools(
       }
       // Last, so it corrects the model's fields and ours alike.
       input = withEpglFieldNames(input) ?? input;
+      const latin = withoutLatinArabicNames(input);
+      if (latin.dropped.length) {
+        input = latin.input ?? input;
+        console.warn(`[epgl] English text in Arabic name fields left out: ${latin.dropped.join(", ")}`);
+      }
+
+      const creating = epglLicenceItemCreates(input);
+
+      /**
+       * NOT FILED WITHOUT ITS DOCUMENTS (FB-2499, 7 December 2026).
+       *
+       * Production: an application went to Salesforce with the trade licence
+       * alone. Partner 1's passport and Emirates ID were never asked for — the
+       * model said the Emirates ID was "on file from your UAE PASS sign-in",
+       * but the person signed in was not the partner. Required documents are the
+       * journey's to decide, so a create with any still missing is not sent.
+       */
+      if (creating && opts.epglMissingDocuments) {
+        const missing = opts.epglMissingDocuments();
+        if (missing.length) {
+          return {
+            result:
+              `NOT SUBMITTED YET — NOTHING WAS SENT, and nothing is wrong. The application still needs: ${missing.map((m) => m.label).join("; ")}. ` +
+              `Ask the customer for the FIRST of these now, with its upload block, and submit once all are in. ` +
+              `A document is only "on file" when it has been uploaded in THIS application: the signed-in person's own Emirates ID is not a partner's ` +
+              `unless they ARE that partner and uploaded it here. Do NOT tell the customer anything was refused or failed.`,
+            isError: true,
+          };
+        }
+      }
+
+      /**
+       * THE REGION IS THEIRS TO NAME — 1.0 TOO (FB-2506, 7 December 2026).
+       *
+       * EPG_Region__c on production is the same restricted, emirate-dependent
+       * picklist 2.0 met in November (FB-2386). 1.0 sent what the customer said:
+       * "Deira" and "Port Saeed" rolled back twelve of the testers' submissions
+       * on 7 December, each followed by the same question. Matched to their list
+       * before sending, from 1.0's own org.
+       */
+      if (creating) {
+        const { withEpglRegion } = await import("./epglRegister");
+        const fixed = await withEpglRegion(input, agentId, activeEnv, opts.epglCaseData?.() ?? {}, "1x");
+        if (fixed.refusal) return { result: fixed.refusal, isError: true };
+        if (fixed.changed.length) {
+          input = withLicenceRegion(fixed.input ?? input) ?? input;
+          console.warn(`[epgl] region/emirate matched to EPGL's list: ${fixed.changed.join("; ")}`);
+        }
+      }
     }
 
     // The documents the customer uploaded, onto the rental they belong to.
