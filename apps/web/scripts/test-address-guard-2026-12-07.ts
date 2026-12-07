@@ -22,4 +22,5 @@ for (let t = 0; t < 60 && same; t++) { const g = addressGuard(); let out = ""; f
 check("any chunking gives the whole-text result", same);
 const route = readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
 check("wired into all three places of the reply pipeline, flushed, and logged", (route.match(/dashes\.push\(addrs\.push\(bareAck\.push\(/g) ?? []).length === 3 && /\+ addrs\.flush\(\)\) \+ dashes\.flush\(\)/.test(route) && /reply_address_removed/.test(route));
+check("tool results are traced back only for test sessions, and only where mock is allowed", /traceToolResults: uaePassMockAllowed\(\) && \(session\.userRef === MOCK_PERSONA_SUB \|\| body\.mock === true \|\| body\.sandbox === true\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

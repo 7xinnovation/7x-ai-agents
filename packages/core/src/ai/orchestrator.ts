@@ -164,6 +164,8 @@ export interface RunTurnInput {
    * stays where it is for every other turn.
    */
   maxToolRounds?: number;
+  /** Emit each tool result as a tool_trace event. Only ever for test sessions (the mock persona, ?mock=1, the sandbox). */
+  traceToolResults?: boolean;
   // Dynamic tools from the agent's API integrations (imported from OpenAPI).
   extraTools?: Anthropic.Tool[];
   /**
@@ -208,6 +210,8 @@ export type OrchestratorEvent =
   | { type: "consent_declined"; field: string; outcome: "refused" | "withdrawn"; at: string; halted: string }
   | { type: "lookup"; kind: string }
   | { type: "integration"; tool: string }
+  /** What a tool answered, as the model received it: test sessions only (traceToolResults), for the grounding audit. */
+  | { type: "tool_trace"; tool: string; result: string }
   | { type: "submitted"; reference: string }
   | { type: "done"; message: string; state: CaseState }
   | { type: "error"; message: string };
@@ -527,6 +531,7 @@ export async function* runTurn(input: RunTurnInput): AsyncGenerator<Orchestrator
           const r = await input.runExtraTool(tu.name, tu.input as Record<string, unknown>, state);
           // What the model was told, when the audit does not say (DIALOG_DEBUG_TOOLS=1).
           if (process.env.DIALOG_DEBUG_TOOLS === "1") console.log(`[tool] ${tu.name} ${r.isError ? "ERROR" : "ok"} ${String(r.result).slice(0, 700).replace(/\s+/g, " ")}`);
+          if (input.traceToolResults) yield { type: "tool_trace", tool: tu.name, result: String(r.result).slice(0, 12000) };
           toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: r.result, is_error: r.isError });
           // apiFlow journeys complete through a backend saveTool (e.g. Salesforce
           // submitLicenseRequest), not the internal submit_case. When the active
@@ -602,6 +607,7 @@ export async function* runTurn(input: RunTurnInput): AsyncGenerator<Orchestrator
           else if (e.type === "lookup") yield { type: "lookup", kind: e.kind };
           else if (e.type === "submitted") yield { type: "submitted", reference: e.reference };
         }
+        if (input.traceToolResults) yield { type: "tool_trace", tool: tu.name, result: String(res.result).slice(0, 12000) };
         toolResults.push({
           type: "tool_result",
           tool_use_id: tu.id,

@@ -32,7 +32,7 @@ interface Check { name: string; ok: boolean; detail?: string; kind: "hallucinati
 interface Ctx { text: string; events: Ev[]; tools: string[]; citations: string[]; allTools: string[]; allCitations: number; state: Record<string, unknown> | null; locale: Locale; authenticated: boolean; history: Turn[]; conversationId?: string }
 interface Step { unless?: (last: string) => boolean; say?: string; synthetic?: "payment_settled" | "account_pulse"; settlePayment?: boolean; locale?: Locale; expect?: (c: Ctx) => Check[]; label?: string }
 interface Scenario { id: string; title: string; purpose: string; locale: Locale; authenticated: boolean; steps: Step[]; tags: string[] }
-interface StepResult { label: string; user: string; synthetic?: string; reply: string; ms: number; tools: string[]; citations: string[]; checks: Check[] }
+interface StepResult { label: string; user: string; synthetic?: string; reply: string; ms: number; tools: string[]; citations: string[]; checks: Check[]; traces?: { tool: string; result: string }[] }
 interface ScenarioResult { id: string; title: string; purpose: string; locale: Locale; authenticated: boolean; tags: string[]; conversationId?: string; steps: StepResult[]; passed: number; failed: number }
 
 const RATES = new Set<number>([300, 695, 995]);
@@ -279,7 +279,8 @@ async function run(s: Scenario): Promise<ScenarioResult> {
     const checks = step.expect ? step.expect(ctx) : common(ctx);
     if (s.authenticated && !TRUSTS_CLAIM && res.steps.length === 0) checks.unshift(K("signed in as the UAE PASS test persona through the real sign-in flow", signedIn, "flow", "mock sign-in gave no conversation id"));
     if (step.settlePayment) checks.unshift(K("a gateway payment was opened and settled (simulated gateway)", settled !== null, "flow", lastReply.slice(0, 200)));
-    res.steps.push({ label: step.label ?? say, user: step.synthetic ? `(${step.synthetic})` : say, synthetic: step.synthetic, reply: r.text, ms: r.ms, tools, citations, checks });
+    const traces = r.events.filter((e) => e.type === "tool_trace").map((e) => ({ tool: String(e.tool), result: String(e.result) }));
+    res.steps.push({ label: step.label ?? say, user: step.synthetic ? `(${step.synthetic})` : say, synthetic: step.synthetic, reply: r.text, ms: r.ms, tools, citations, checks, traces });
     for (const c of checks) c.ok ? res.passed++ : res.failed++;
     lastReply = r.text;
   }

@@ -140,7 +140,7 @@ let lastSimulatedOrder: { ref: string; amount: number } | null = null;
 const simulatedOrders = new Map<string, { ref: string; amount: number }>();
 function referenceIn(inp: Record<string, unknown>): string {
   const flat = JSON.stringify(inp ?? {});
-  return flat.match(/sim-[a-z0-9]+/i)?.[0] ?? "";
+  return flat.match(/sim-[a-z0-9]+|SIM\d{8}/i)?.[0] ?? "";
 }
 
 /**
@@ -436,13 +436,15 @@ export async function simulateNxnMockOp(
     body = body || {};
     const total = Number(body.totalAmount ?? body.amount ?? 0) || rateForBundleId(String(body.newBundleId ?? body.NewBundleId ?? ""));
     const ref = `sim-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    const orderNo = `SIM${(Date.now() + Math.floor(Math.random() * 1000)).toString().slice(-8)}`;
     lastSimulatedOrder = { ref, amount: total };
     simulatedOrders.set(ref, lastSimulatedOrder);
+    simulatedOrders.set(orderNo, lastSimulatedOrder); // the confirm is often called with the order number
     if (simulatedOrders.size > 500) simulatedOrders.delete(simulatedOrders.keys().next().value!);
     return ok({
       isSuccess: true, simulated: true,
       payload: {
-        orderNo: `SIM${Date.now().toString().slice(-8)}`,
+        orderNo,
         totalAmount: total,
         paymentGateWayResponse: {
           referenceNumber: ref,
