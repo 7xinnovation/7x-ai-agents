@@ -27,5 +27,6 @@ const NEW_RENTAL = new RegExp(route.match(/const NEW_RENTAL = \/(.*)\/i;/)![1]!,
 check("a request for a new box is recognised in both languages", NEW_RENTAL.test("I want to rent a new PO Box in Dubai.") && NEW_RENTAL.test("Rent a new PO Box") && NEW_RENTAL.test("أريد استئجار صندوق بريد جديد في دبي") && !NEW_RENTAL.test("Renew my PO Box") && !NEW_RENTAL.test("what is MyHome?"));
 check("…and the route starts the rental instead of confirming it", /NEW_RENTAL\.test\(message\)/.test(route) && /do not list the boxes they already hold/.test(route));
 check("a settled payment on an order already saved confirms that order, never saves again", /if \(recorded && flow\?\.confirmTool\)/.test(route) && /Do NOT call \$\{saveTool\} again: a second save opens a second, unpaid order/.test(route) && /never say it was received/.test(route));
+check("a settled payment with no journey on the case but an order on file still gets the renewal's confirm, never submit_case", /orderOnFile \? \(agent\.journeys/.test(route));
 check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

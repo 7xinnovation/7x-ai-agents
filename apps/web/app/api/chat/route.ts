@@ -699,7 +699,18 @@ const PAYMENT_SETTLED_DIRECTIVE =
  * intent is not doing it.
  */
 function paymentSettledDirective(agent: AgentDefinition, journeyKey: string | null, state?: OneTapState): string {
-  const flow = findJourney(agent, journeyKey)?.submission?.apiFlow;
+  /**
+   * NO JOURNEY ON THE CASE, BUT AN ORDER ON FILE (7 December 2026). A signed-in
+   * one-tap renewal can reach payment without the model ever calling
+   * set_journey; the settled turn then got the generic directive, which says
+   * "call submit_case", and the staging run showed the model doing exactly
+   * that (twice, refused) and then telling the customer the renewal was done.
+   * An order saved before payment is a renewal's: use that journey's flow.
+   */
+  const orderOnFile = Boolean(state?.gatewayPayment?.orderNo || state?.gatewayPayment?.reference);
+  const flow =
+    findJourney(agent, journeyKey)?.submission?.apiFlow ??
+    (orderOnFile ? (agent.journeys ?? []).find((j) => /renewal/i.test(j.key) && !/corporate/i.test(j.key) && j.submission?.apiFlow?.confirmTool)?.submission?.apiFlow : undefined);
   const saveTool = flow?.saveTool;
   if (!saveTool) return PAYMENT_SETTLED_DIRECTIVE;
   /**
