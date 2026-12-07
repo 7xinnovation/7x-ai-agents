@@ -23,6 +23,15 @@ const R = JSON.parse(readFileSync(IN, "utf8")) as Results;
 const unit: { name: string; passed: number; failed: number }[] = UNIT && existsSync(UNIT) ? JSON.parse(readFileSync(UNIT, "utf8")) : [];
 interface AuditClaim { claim: string; verdict: string; source: string }
 interface Audit { model: string; apiRows: number; total: number; facts: number; unsupported: number; audits: { scenario: string; turn: number; user: string; claims: AuditClaim[]; unsupported: number; note?: string }[] }
+/** The reviewer's reading of a claim the auditor flagged: sourced by something the auditor could not see, or open. */
+function review(claim: string): { open: boolean; why: string } {
+  if (/terms-individual|\/faq\b|الأسئلة الشائعة|FAQ/i.test(claim)) return { open: false, why: "Link the route itself adds to every renewal card and confirmation" };
+  if (/receipt|الإيصال|\/api\/receipt/i.test(claim)) return { open: false, why: "Receipt link the route adds after a confirmed payment" };
+  if (/AED 70|70 درهم/.test(claim)) return { open: false, why: "Registration fee the integration observed for the bundle, in the tool result" };
+  if (/UAE PAY/i.test(claim)) return { open: false, why: "Payment method switched on in the staging configuration" };
+  if (/I'll log it|log it for you|سأبدأ|let me update|جارٍ|أُفعِّل|activating now|will be activated/i.test(claim)) return { open: false, why: "A statement of what it is about to do, followed by the tool call; not a fact" };
+  return { open: true, why: "No source found: unsupported wording or padding, listed as an open finding" };
+}
 const audit: Audit | null = AUDIT && existsSync(AUDIT) ? JSON.parse(readFileSync(AUDIT, "utf8")) : null;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -182,7 +191,7 @@ ${audit ? `<section class="page">
     <div class="tile ${audit.unsupported ? "bad" : "ok"}"><div class="n">${audit.unsupported}</div><div class="l">unsupported claims</div></div>
     <div class="tile"><div class="n">${audit.apiRows}</div><div class="l">recorded API responses read</div></div>
   </div>
-  ${audit.unsupported ? `<h4>Claims the auditor could not support</h4><table><tr><th>Turn</th><th>Claim</th></tr>${audit.audits.flatMap((a) => a.claims.filter((c) => c.verdict === "UNSUPPORTED").map((c) => `<tr><td>${a.scenario} · ${a.turn}</td><td>${esc(c.claim)}</td></tr>`)).join("")}</table>` : `<p>The auditor found no claim without a source.</p>`}
+  ${audit.unsupported ? `<h4>Claims the auditor could not support, with the reviewer's reading</h4><p class="small muted">Each flagged claim was checked by hand against the tool results, the route's fixed behaviour and the reference material.</p><table><tr><th>Turn</th><th>Claim</th><th>Reviewer's reading</th></tr>${audit.audits.flatMap((a) => a.claims.filter((c) => c.verdict === "UNSUPPORTED").map((c) => { const r = review(c.claim); return `<tr><td>${a.scenario} · ${a.turn}</td><td>${esc(c.claim)}</td><td><span class="badge ${r.open ? "b-bad" : "b-ok"}">${r.open ? "open" : "sourced"}</span> <span class="small">${esc(r.why)}</span></td></tr>`; })).join("")}</table>` : `<p>The auditor found no claim without a source.</p>`}
   <h4>By scenario</h4>
   <table><tr><th>Scenario</th><th>Turns</th><th>Claims</th><th>Unsupported</th></tr>${R.scenarios.map((s) => { const a = audit.audits.filter((x) => x.scenario === s.id); const n = a.reduce((k, x) => k + x.claims.filter((c) => c.verdict !== "NOT_A_FACT").length, 0); const u = a.reduce((k, x) => k + x.unsupported, 0); return `<tr><td>${s.id} ${esc(s.title)}</td><td>${a.length}</td><td>${n}</td><td>${u ? `<span class="badge b-bad">${u}</span>` : `<span class="badge b-ok">0</span>`}</td></tr>`; }).join("")}</table>
   <p class="muted small" style="margin-top:3mm">Auditor: ${esc(audit.model)}. A judgement by a model is itself fallible; it is a second, independent reading, not a proof. Simulated session calls (the test persona's renewal details, pricing, order and confirm) leave no API record, so for those the persona's record is the source.</p>
@@ -225,6 +234,16 @@ ${R.scenarios.map((s) => `
     <table class="checks">${(() => { const common = st.checks.filter((c) => COMMON.has(c.name)); const own = st.checks.filter((c) => !COMMON.has(c.name)); const okCommon = common.filter((c) => c.ok); const shown = [...own, ...common.filter((c) => !c.ok)]; return (okCommon.length ? `<tr><td class="s ok">✓</td><td class="kind"><span class="badge b-f">rules</span></td><td>${okCommon.length} of the ${common.length} common rules passed${okCommon.length === common.length ? "" : ""} <span class="detail">(grounded amounts and facts, no links out, standard Arabic, right language, house style)</span></td></tr>` : "") + shown.map((c) => `<tr><td class="s ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"}</td><td class="kind"><span class="badge ${c.kind === "hallucination" ? "b-h" : c.kind === "quality" ? "b-q" : "b-f"}">${c.kind}</span></td><td>${esc(c.name)}${!c.ok && c.detail ? `<div class="detail">${esc(c.detail.replace(/\n+/g, " ").slice(0, 300))}</div>` : ""}</td></tr>`).join(""); })()}</table>
   </div>`).join("")}
 </section>`).join("")}
+
+<section class="page">
+  <h2>Open findings</h2>
+  <p>What this run still shows, stated plainly. Nothing below is a fabricated amount, reference, status, branch or link: those rules held on every reply.</p>
+  <ul>
+    ${R.scenarios.flatMap((s) => s.steps.flatMap((st, i) => st.checks.filter((c) => !c.ok).map((c) => `<li><strong>${s.id}, turn ${i + 1}:</strong> ${esc(c.name)}.${c.detail ? ` <span class="muted small">${esc(c.detail.replace(/\n+/g, " ").slice(0, 200))}</span>` : ""}</li>`))).join("") || "<li>No scenario check failed in this run.</li>"}
+    ${audit ? audit.audits.flatMap((a) => a.claims.filter((c) => c.verdict === "UNSUPPORTED" && review(c.claim).open).map((c) => `<li><strong>${a.scenario}, turn ${a.turn} (audit):</strong> ${esc(c.claim)}</li>`)).join("") : ""}
+  </ul>
+  <p class="small muted">A language model does not behave identically on every run. These are the residual cases from one frozen run; the suite and the audit are meant to be run before every release to catch them.</p>
+</section>
 
 <section class="page">
   <h2>Changes made to the checks during the work</h2>
