@@ -13,7 +13,7 @@ import { withoutColumn } from "../lib/epglRead";
 import { epglLicenceItemCreates, withLicenceRegion, withoutLatinArabicNames } from "../lib/epglFields";
 import { matchRegion } from "../lib/epglRegister";
 import { EPGL_REGIONS_SNAPSHOT } from "../lib/epglRegionsSnapshot";
-import { offersBatch, offersBatch1x, journeyFromMessage1x, modeChoiceDirective, batchStartDirective, PARTNER_DOCS_HINT, MODE_LABELS } from "../lib/batchUpload";
+import { batchCandidates, slotByFormat, offersBatch, offersBatch1x, journeyFromMessage1x, modeChoiceDirective, batchStartDirective, PARTNER_DOCS_HINT, MODE_LABELS } from "../lib/batchUpload";
 import type { AgentDefinition } from "@dialog/config";
 
 let pass = 0, fail = 0;
@@ -82,6 +82,24 @@ const choice = modeChoiceDirective("en", "the application has started.");
 check("the choice ends with the two buttons", choice.includes(`- ${MODE_LABELS.batch.en}\n- ${MODE_LABELS.manual.en}`) && choice.includes("the application has started."));
 const start = batchStartDirective([{ label: "Trade licence" }], "en", [], [PARTNER_DOCS_HINT.en]);
 check("the list names the partners' documents before they are known", start.includes(PARTNER_DOCS_HINT.en) && start.includes("key: batch"));
+
+// ---- 7. a renewal batch: the CSV trial balance and the MOA ---------------------
+const renewalDef = {
+  tenantSlug: "epgl",
+  journeys: [{ key: "renewal", steps: [{ fields: [], documents: [
+    { key: "updated_trade_license", label: { en: "Trade licence" }, acceptedFormats: ["pdf", "png", "jpg"] },
+    { key: "trial_balance", label: { en: "Trial balance" }, acceptedFormats: ["pdf", "png", "jpg", "csv", "xlsx"] },
+    { key: "moa", label: { en: "MOA" }, requirement: "optional", condition: "partner_count >= 2", acceptedFormats: ["pdf"] },
+  ] }] }],
+} as unknown as AgentDefinition;
+const fresh = { journeyKey: "renewal", data: {}, documents: [] } as never;
+const cands = batchCandidates(renewalDef, fresh, "en");
+check("the MOA is a candidate before the partners are counted", cands.some((c) => c.key === "moa"), cands.map((c) => c.key));
+const counted = batchCandidates(renewalDef, { journeyKey: "renewal", data: { partner_count: 1 }, documents: [] } as never, "en");
+check("…and not once one owner is counted", !counted.some((c) => c.key === "moa"));
+check("a .csv goes to the one slot that takes it", slotByFormat(renewalDef, fresh, "Trial Balance 2025-2026.csv", cands) === "trial_balance");
+check("a PDF is left to the classifier", slotByFormat(renewalDef, fresh, "x.pdf", cands) === null);
+check("a format no slot takes is not placed", slotByFormat(renewalDef, fresh, "notes.docx", cands) === null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
