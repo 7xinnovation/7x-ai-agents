@@ -1229,6 +1229,7 @@ export async function dispatchTool(
             `NOT RAISED AGAIN — NOTHING FAILED. ${same ? "This is the same matter as" : "A case was created moments ago:"} ${blockedBy.reference}, ` +
             `which covers ONLY: "${blockedBy.reason || "the customer's earlier request"}". Every case raised in this conversation: ${list}. ` +
             `All of these were returned by Emirates Post's case system. Do NOT say you are filing it, submitting it properly, or raising it again, and do NOT invent a reference. ` +
+            `NOTHING was added to ${blockedBy.reference} by this call: do NOT say you noted, added, updated or passed on anything (an availability, a detail, a preference); say the case is on file and the team will contact them. ` +
             `Do NOT tell the customer that ${blockedBy.reference} covers any OTHER topic. ` +
             (same
               ? `If they are in fact asking about something different, call request_escalation again with that different matter as the reason.`
