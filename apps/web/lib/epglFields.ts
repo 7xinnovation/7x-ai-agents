@@ -285,3 +285,63 @@ export function withEpglFieldNames(
   body.compositeRequest = kept;
   return { ...input, body };
 }
+
+const itemsOf = (input: Record<string, unknown> | undefined): Record<string, unknown>[] => {
+  const items = (input?.body as Record<string, unknown> | undefined)?.compositeRequest;
+  return Array.isArray(items) ? (items as Record<string, unknown>[]) : [];
+};
+
+/**
+ * Whether this 1.x composite CREATES a licence request: a POST to the object
+ * itself, with no record Id. An update names the record (PATCH …/<id>, or Id).
+ */
+export function epglLicenceItemCreates(input: Record<string, unknown> | undefined): boolean {
+  return itemsOf(input).some((i) => {
+    if (!/\/sobjects\/EPG_License_Request__c\s*$/i.test(String(i?.url ?? ""))) return false;
+    if (String(i?.method ?? "POST").toUpperCase() !== "POST") return false;
+    const rows = (Array.isArray(i.body) ? i.body : [i.body]) as Record<string, unknown>[];
+    return rows.every((r) => !r || typeof r !== "object" || !r.Id);
+  });
+}
+
+/**
+ * The licence request's region follows the Account's, once the Account's has
+ * been matched to EPGL's list — the request carries the same picklist value
+ * (EPG_Current_Region__c) and was sent the same unlisted "Deira".
+ */
+export function withLicenceRegion(input: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const items = itemsOf(input);
+  const account = items.find((i) => /\/sobjects\/Account\s*$/i.test(String(i?.url ?? "")))?.body as Record<string, unknown> | undefined;
+  const region = account && !Array.isArray(account) ? account.EPG_Region__c : undefined;
+  if (typeof region !== "string" || !region) return input;
+  let changed = false;
+  const next = items.map((i) => {
+    if (!/\/sobjects\/EPG_License_Request__c\s*$/i.test(String(i?.url ?? "")) || !i.body || typeof i.body !== "object" || Array.isArray(i.body)) return i;
+    const row = i.body as Record<string, unknown>;
+    if (!("EPG_Current_Region__c" in row) || row.EPG_Current_Region__c === region) return i;
+    changed = true;
+    return { ...i, body: { ...row, EPG_Current_Region__c: region } };
+  });
+  if (!changed) return input;
+  return { ...input, body: { ...(input!.body as Record<string, unknown>), compositeRequest: next } };
+}
+
+const ARABIC_ACCOUNT_FIELDS = ["EPG_Company_Name_Arabic__c", "EPG_Trade_Name_in_Arabic__c"];
+
+/**
+ * An "Arabic" name with no Arabic in it is the English one copied across
+ * (FB-2500, 7 December 2026). It is left out rather than sent to Salesforce.
+ */
+export function withoutLatinArabicNames(input: Record<string, unknown> | undefined): { input: Record<string, unknown> | undefined; dropped: string[] } {
+  const dropped: string[] = [];
+  const latinOnly = (v: unknown) => typeof v === "string" && /[A-Za-z]/.test(v) && !/[؀-ۿ]/.test(v);
+  const next = itemsOf(input).map((i) => {
+    if (!/\/sobjects\/Account(\/|\s*$)/i.test(String(i?.url ?? "")) || !i.body || typeof i.body !== "object" || Array.isArray(i.body)) return i;
+    const row = { ...(i.body as Record<string, unknown>) };
+    let hit = false;
+    for (const f of ARABIC_ACCOUNT_FIELDS) if (latinOnly(row[f])) { dropped.push(f); delete row[f]; hit = true; }
+    return hit ? { ...i, body: row } : i;
+  });
+  if (!dropped.length) return { input, dropped };
+  return { input: { ...input, body: { ...(input!.body as Record<string, unknown>), compositeRequest: next } }, dropped };
+}
