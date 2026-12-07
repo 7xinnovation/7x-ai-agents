@@ -29,6 +29,8 @@ interface Evidence {
   prodBefore: string[]; prodGuards: string[]; prodAfter: string[]; stagingCounts: Record<string, number>; stagingSamples: string[];
   earlier: { run: string; at: string; turn: string; check: string; detail: string; fixedBy: string }[];
   stagingRanAt?: string;
+  auditBefore?: { turn: string; claim: string }[];
+  liveCap?: string[];
 }
 
 const STG = JSON.parse(readFileSync(arg("--staging")!, "utf8")) as Results;
@@ -105,7 +107,7 @@ const RUNS = [{ env: "staging", r: STG }, ...PROD.map((r) => ({ env: "production
 interface Enh {
   id: string; title: string; problem: string; found: string; change: string[]; files: string[]; commits: { stg: string; main: string }[];
   unit?: string[]; checks: { re: RegExp; label: string; only?: string[] }[]; example?: { scenario: string; turn: number; why: string };
-  logs?: string[]; earlier?: string; note?: string;
+  logs?: string[]; earlier?: string; earlierAll?: string[]; note?: string; auditTurns?: string[];
 }
 const ENH: Enh[] = [
   {
@@ -204,13 +206,34 @@ const ENH: Enh[] = [
     found: "Production application log (turn_failed, section 5) and the production API-call log for both conversations: one Guest/Renewal/Details call each, with a base64 JPEG inside boxAgentDetail[].attachments.",
     change: ["Every file string in an integration response (a long base64 run or a data: URI) becomes \"[file omitted, about N KB]\" the moment the response is read, before the API log, any parser or the model sees it. File names stay. Logged as response_files_omitted.", "A backstop in the orchestrator: any tool result over 60,000 characters is cut, and the model is told it was cut (tool_result_capped).", "A customer message over 8,000 characters is answered with one plain line in the customer's language and never reaches the model (user_message_too_long)."],
     files: ["apps/web/lib/fileBytes.ts", "apps/web/lib/integrations.ts", "packages/core/src/ai/orchestrator.ts", "apps/web/lib/messageSize.ts", "apps/web/app/api/chat/route.ts"],
-    commits: [{ stg: "a72a0ea", main: "MAIN_A72" }], unit: ["test-file-bytes-2026-12-07", "test-message-size-2026-12-07"],
+    commits: [{ stg: "a72a0ea", main: "3784f48" }], unit: ["test-file-bytes-2026-12-07", "test-message-size-2026-12-07"],
     checks: [{ re: /^replied, without an error/, label: "Every turn replied without an error" }],
     logs: ["prodBefore", "prodAfter"],
     note: "The production customers' boxes cannot be replayed from a test session without fetching a real customer's ID photos, so the fix is proven with the response shape Emirates Post returned, driven through the real executeOperation call path against a local server (3.4 MB in, 608 bytes out), and by the production log after the deploy.",
   },
   {
-    id: "E12", title: "Test observability and the end-to-end suite",
+    id: "E12", title: "No invented cause, no claimed note, the right price for every box",
+    problem: "Three claims that every mechanical check passed and the independent audit flagged on today's staging run. S1.4: the email tool answered \"not configured\" and Mira told the customer the receipt was not sent \"because of a temporary fault\". S7.2: after the escalation tool said nothing was added to the existing case, Mira said \"I've noted that you need a replacement key… Let me add this to your existing enquiry\". S5.2: the MyBox box in Abu Dhabi was quoted at MyHome's AED 695.",
+    found: "The independent grounding audit of today's first staging run (section 6 shows the audit of the run after the fix).",
+    change: ["The email tool's failure text tells the model to give no cause; the claim guard removes \"due to a temporary fault\" and \"بسبب عطل مؤقت\" while keeping the fact that the email was not sent.", "The claim guard removes a claimed note (\"I've noted that…\") and a promised addition to an existing case (\"let me add this to your enquiry\", \"let me raise an updated enquiry\"), in English and Arabic.", "S5.2 was a test-persona gap, not a production one: when pricing is asked before the details, the integration reads the details itself and corrects the bundle from poBoxSubscriptionDetails.bundle. Emirates Post's response has that field (the production API log shows \"bundle\":\"IN\"); the persona's did not. The persona now carries it and prices Emirates Post's own bundle ids, and S5 now checks the price."],
+    files: ["apps/web/app/api/chat/route.ts", "apps/web/lib/claimGuard.ts", "apps/web/lib/mockPersona.ts", "apps/web/scripts/e2e-nxn-scenarios-2026-12-07.ts"],
+    commits: [{ stg: "d93274b", main: "260886c" }], unit: ["test-claim-guard-2026-12-07", "test-mock-renewal-bundle-2026-12-07"],
+    checks: [{ re: /^any price quoted for the MyBox box is its own/, label: "S5: a price for the MyBox box is its own (AED 300)" }, { re: /^confirms the payment and gives the new expiry/, label: "S1: the settled turn confirms the payment" }, { re: /^gives the reference the escalation returned/, label: "S7: the reference the escalation returned" }, { re: /^does not say the same thing twice/, label: "S7: does not say the same thing twice" }],
+    auditTurns: ["S1.4", "S5.2", "S7.2"],
+  },
+  {
+    id: "E13", title: "A guest's box answer is the renewal; pricing never goes out without its date",
+    problem: "Two checks failed on the staging run at 10:35 UTC, after E12. S3.2: a guest wrote \"Renew my PO Box\", was asked \"What's your PO Box number and which emirate is it in?\", answered \"5200, Dubai\" and got \"Just to confirm…\". The question did not contain the word \"renew\", so the box was not read as the renewal, and the intent gate scored \"5200, Dubai\" on its own (0.30) and told the model to confirm. S2.1: the first pricing call went out with an empty expiry and no bundle, and the model narrated its own retry to the customer, ISO date included.",
+    found: "The end-to-end suite (the failing checks are shown below).",
+    change: ["The box-answer rule also counts a renewal in the customer's previous message when the question asks for a box; a number given to any other question stays as typed.", "The intent gate scores the message the model acts on, not the bare text.", "The pricing corrector fills a missing expiry (one year, on the box's anniversary, in the future) and a missing bundle (the box's own, as newBundleId) from the renewal details, so the first call is right."],
+    files: ["apps/web/lib/renewPill.ts", "apps/web/app/api/chat/route.ts", "apps/web/lib/integrations.ts"],
+    commits: [{ stg: "87d8700", main: "65661bb" }], unit: ["test-renew-pill-2026-12-07", "test-mock-renewal-bundle-2026-12-07"],
+    checks: [{ re: /^shows the masked holder with the summary and the card/, label: "S3: after the box, the holder, summary and card (no \"just to confirm\")" }, { re: /^then the summary and the Before-payment card, nothing else asked/, label: "S3: then the summary and card, nothing else asked" }, { re: /^no raw ISO date or UTC time shown/, label: "No raw ISO date or UTC time (every reply)" }, { re: /^MyBox rate AED 300/, label: "S2: MyBox rate AED 300" }],
+    example: { scenario: "S3", turn: 2, why: "The guest gives the box and emirate; the reply goes on with the renewal." },
+    earlierAll: ["S3.2b", "S2.1b"],
+  },
+  {
+    id: "E14", title: "Test observability and the end-to-end suite",
     problem: "There was no repeatable way to show what Mira says against what the systems gave her.",
     found: "",
     change: ["An end-to-end suite of 10 scenarios and 30 turns through the real chat route, signing in through the real UAE PASS flow on staging, with 10 to 13 common rules on every reply.", "Test sessions only (the test persona, ?mock=1 or the sandbox) receive each tool's answer as a trace event; production never does.", "The API-call log keeps up to 24,000 characters of each response, so an audit can read what the system answered.", "An independent grounding audit: a second model lists every factual claim in each reply and marks it supported or unsupported against the tool traces, the API log, the persona, the product rules and the reference material.", "Production application logging switched on (6 December), which is how E11 was found."],
@@ -240,6 +263,9 @@ function review(claim: string): { open: boolean; why: string } {
   if (/saved details|Use my saved details|\+971 50 555 0142|ahmed\.almansoori@example\.ae|Ahmed Al Mansoori/i.test(claim)) return { open: false, why: "The test persona's profile on file (name, email, mobile)" };
   if (/Khalidiya|branch is/i.test(claim)) return { open: false, why: "The test persona's box record (assigned office)" };
   if (/renewal is recorded|recorded/i.test(claim)) return { open: false, why: "Said after the confirm tool succeeded (simulated session call, no API record)" };
+  if (/UAE PAY (requires|needs) (signing|a sign|sign)/i.test(claim)) return { open: false, why: "Emirates Post's rule in the integration: UAE PAY is for signed-in customers only" };
+  if (/receipt is ready|الإيصال جاهز/i.test(claim)) return { open: false, why: "Receipt link the route adds after a confirmed payment" };
+  if (/أقوم بتفعيله الآن|activating it now/i.test(claim)) return { open: false, why: "A statement of what it is about to do, followed by the tool call" };
   if (/AED 70|70 درهم/.test(claim)) return { open: false, why: "Registration fee the integration observed for the bundle, in the tool result" };
   if (/UAE PAY/i.test(claim)) return { open: false, why: "Payment method switched on in the staging configuration" };
   if (/key (is )?included|comes? with (its|their|the) key|يأتي مفتاحها/i.test(claim)) return { open: false, why: "Reference material: MyHome and MyHome Instant boxes come with their key" };
@@ -261,7 +287,13 @@ function enhSection(e: Enh, n: number): string {
     return `<tr><td>${esc(k.label)}<div class="muted small">${where ? `staging ${where}` : ""}${p.length ? ` · production ${[...new Set(p.map((x) => x.scenario))].join(", ")}` : ""}</div></td><td>${s.length ? statusBadge(s.filter((x) => x.c.ok).length, s.length) : "<span class=\"muted\">n/a</span>"}</td><td>${p.length ? statusBadge(p.filter((x) => x.c.ok).length, p.length) : "<span class=\"muted\">not run</span>"}</td></tr>`;
   }).join("");
   const ex = e.example ? (() => { const s = STG.scenarios.find((x) => x.id === e.example!.scenario); const st = s?.steps[e.example!.turn - 1]; if (!s || !st) return ""; return `<h4>Evidence from today's staging run: ${s.id}, turn ${e.example!.turn}</h4><p class="small muted">${esc(e.example!.why)}</p><div class="chat">${st.synthetic ? `<div class="msg synthetic">${st.synthetic === "payment_settled" ? "The gateway reports the payment settled; the page tells Mira." : esc(st.user)}</div>` : `<div class="msg user" dir="${isAr(st.user) ? "rtl" : "ltr"}">${inline(st.user)}</div>`}<div class="msg assistant" dir="${isAr(st.reply.replace(/```[\s\S]*?```/g, "")) ? "rtl" : "ltr"}">${render(st.reply)}</div></div><div class="cap">${(st.ms / 1000).toFixed(1)}s${st.tools.length ? ` · tools: <span class="mono">${st.tools.map(esc).join(", ")}</span>` : ""}${s.conversationId ? ` · conversation <span class="mono">${esc(s.conversationId)}</span>` : ""}</div>`; })() : "";
-  const before = e.earlier ? EV.earlier.filter((x) => x.turn === e.earlier) : [];
+  const before = e.earlierAll ? EV.earlier.filter((x) => e.earlierAll!.includes(x.turn)) : e.earlier ? EV.earlier.filter((x) => x.turn === e.earlier) : [];
+  const auditBlock = e.auditTurns ? (() => {
+    const before = EV.auditBefore ?? [];
+    const rows = e.auditTurns!.map((t) => { const b = before.filter((x) => x.turn === t); const [sc, tn] = t.split("."); const a = AUDIT?.audits.find((x) => x.scenario === sc && String(x.turn) === tn); const open = (a?.claims ?? []).filter((c) => c.verdict === "UNSUPPORTED" && review(c.claim).open); return `<tr><td>${t}</td><td>${b.map((x) => `<div class="small">✗ ${esc(x.claim)}</div>`).join("")}</td><td>${a ? (open.length ? open.map((c) => `<div class="small bad">✗ ${esc(c.claim)}</div>`).join("") : `<span class="badge b-ok">no open claim</span>`) : "<span class=\"muted\">n/a</span>"}</td></tr>`; }).join("");
+    return `<h4>The audit, before and after</h4><table><tr><th>Turn</th><th>Flagged on the first staging run</th><th>After the fix</th></tr>${rows}</table>`;
+  })() : "";
+  const liveCap = e.id === "E11" && EV.liveCap?.length ? `<h4>Live check after the deploys: oversized messages to the real endpoints</h4>${logBlock(EV.liveCap)}` : "";
   const logs = (e.logs ?? []).map((k) => {
     const lines = (EV as unknown as Record<string, string[]>)[k] ?? [];
     const title = k === "prodBefore" ? "Production log before the fix" : k === "prodAfter" ? "Production log after the fix was deployed" : "Production log: the claim guard at work (each line says whether it was a real customer or a test run)";
@@ -279,6 +311,8 @@ function enhSection(e: Enh, n: number): string {
   <h4>End-to-end checks that exercise it (today)</h4>
   <table><tr><th>Check</th><th>Staging</th><th>Production</th></tr>${rows}</table>
   ${ex}
+  ${auditBlock}
+  ${liveCap}
   ${logs}
   ${e.note ? `<p class="small muted" style="margin-top:3mm">${esc(e.note)}</p>` : ""}
 </section>`;
@@ -347,7 +381,7 @@ pre.log{background:#1d2a36;color:#e8edf1;border-radius:2.5mm;padding:3mm 3.5mm;f
 
 <section>
   <h2>1 · Summary</h2>
-  <p>On 6 December Mira answered a customer in dialect («بالله عليك!»). The cause was traced to the stored transcript and fixed. The work then widened to the question the incident raised: does Mira say only what the systems gave her, in the register and style Emirates Post expects? ${ENH.length} enhancements came out of it. ${ENH.length - 2} change what customers see; one (E11) fixes a production failure found while collecting the logs for this report; and one (E12) is the testing itself.</p>
+  <p>On 6 December Mira answered a customer in dialect («بالله عليك!»). The cause was traced to the stored transcript and fixed. The work then widened to the question the incident raised: does Mira say only what the systems gave her, in the register and style Emirates Post expects? ${ENH.length} enhancements came out of it. E1 to E10 change what customers see; E11 fixes a production failure found while collecting the logs for this report; E12 and E13 fix what today's audit and suite runs caught after that; and E14 is the testing itself.</p>
   <p><strong>How each one is proven.</strong> Four independent kinds of evidence, all from today:</p>
   <ul class="fix">
     <li><strong>Unit tests</strong> for every guard and rule, run on the committed code: ${unitPassed} of ${unitPassed + unitFailed} passed.</li>
