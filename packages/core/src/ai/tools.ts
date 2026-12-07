@@ -1053,6 +1053,17 @@ export async function dispatchTool(
        */
       const docKey = String(input.key ?? "").trim();
       const date = String(input.date ?? "").trim();
+      if (agent.documentDatesFromFileOnly) {
+        // FB-2382: on this agent a date is read off the document or not at all.
+        return {
+          result:
+            `NOT RECORDED: on this application a document's dates are read from the document itself and are never entered by hand. ` +
+            `Do not ask the customer for the date. Ask them to upload a complete, legible copy of "${docKey}" on which its validity period or expiry is printed, with an upload block for that key.`,
+          state,
+          events,
+          isError: true,
+        };
+      }
       const slot = state.documents.find(
         (d) => d.key === docKey && (d.status === "uploaded" || d.status === "accepted")
       );

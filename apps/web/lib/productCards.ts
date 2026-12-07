@@ -148,10 +148,34 @@ export function productDerived(code: string): { product_family: string; product_
  * Filled here, only while empty: a customer who says they carry heavier and
  * has it recorded is not overwritten.
  */
-export function productDefaults(code: string, data: Record<string, unknown>): Record<string, unknown> {
+export function productDefaults(code: string, data: Record<string, unknown>, message?: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const w = data.declared_max_shipment_weight_kg;
   if (productDerived(code).product_family === "CEP30" && (w === undefined || w === null || w === "")) out.declared_max_shipment_weight_kg = 30;
+  /**
+   * TRACKING AND CONSIGNMENT NOTES ARE NOT APPLICATION QUESTIONS (FB-2383,
+   * 24 November 2026: "Questions regarding tracking system/consignments are not
+   * required for application stage").
+   *
+   * EPGL's catalogue still marks Affirms_Shipment_Tracking__c and
+   * Affirms_Consignment_Notes__c required on a CEP30 application, so they are
+   * not dropped: they are recorded as affirmed when the applicant accepts the
+   * Declaration & Undertaking, which commits them to operate under EPGL's
+   * licensing terms. Never before that acceptance, and never over an answer
+   * already recorded.
+   */
+  // Recorded, or being accepted in this very message (the tickbox's confirm) —
+  // the submit can follow in the same turn, before the model records it.
+  const accepted =
+    data.declaration_accepted === true ||
+    String(data.declaration_accepted ?? "").toLowerCase() === "true" ||
+    /declaration\s+(?:and|&)\s+undertaking[^:\n]*:\s*(?:yes|نعم)\b|(?:الإقرار|إقرار)[^:\n]{0,40}:\s*(?:yes|نعم)/i.test(message ?? "");
+  if (productDerived(code).product_family === "CEP30" && accepted) {
+    for (const k of ["affirms_shipment_tracking", "affirms_consignment_notes"]) {
+      const v = data[k];
+      if (v === undefined || v === null || v === "") out[k] = true;
+    }
+  }
   return out;
 }
 
