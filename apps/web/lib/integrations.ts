@@ -4352,7 +4352,11 @@ export async function buildApiTools(
           res.result +
           (decided
             ? `\n\nTHE CUSTOMER HAS ALREADY ANSWERED THIS. They chose: ${decided}. Do NOT show the list of existing applications again and do NOT ask whether to update one — they have decided, and asking a second time reads as not having listened. Proceed on that decision.`
-            : "\n\nIf this returns existing applications, put the choice to the customer ONCE — update an existing one, or submit as new — and then remember what they said. Asking again on a later attempt, with the same list, is the same question they have already answered."),
+            : // 7 December 2026 (FB-2501/2502): this assistant cannot update an
+              // existing application — "Update LR-39345 (Draft)" sent a new one,
+              // and Salesforce refused it. This line used to offer exactly that.
+              "\n\nIf this returns existing applications: tell the customer their references and statuses in one short list. This assistant CANNOT update or continue an existing application or draft — NEVER offer to, and never show an 'Update…' button. " +
+              "On a RENEWAL, say nothing more and carry on submitting the renewal. On a NEW licence, offer exactly two buttons — submit as a new application here, or continue the existing one with EPGL directly — ONCE, and remember the answer."),
       };
     }
     // The rental periods, priced from the bundle rather than multiplied.

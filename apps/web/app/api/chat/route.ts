@@ -4281,11 +4281,15 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
              * trade licence 1196781 — which company is this renewal for?" (too
              * late, and not a real question). The licensed record is the answer.
              */
-            if (licensed.length === 1 && liveState.journeyKey === "renewal") {
-              const l = licensed[0]!;
+            // The live licence decides, as at the start of the turn (pickLicensedCompany):
+            // an inactive record that once held one (479 under 1196781) is no choice.
+            const live = liveState.journeyKey === "renewal" ? (licensed.length === 1 ? licensed[0]! : pickLicensedCompany(found)) : null;
+            if (live) {
+              rememberLicenceRecordId(live);
+              const l = live;
               return {
                 result:
-                  `${found.length} records are registered under this trade licence, and ONLY ONE holds a postal licence: ${l.name ?? l.accountId} (postal licence ${l.postalLicenseNumber ?? "on file"}). ` +
+                  `${found.length} records are registered under this trade licence, and the one holding the LIVE postal licence is ${l.name ?? l.accountId} (postal licence ${l.postalLicenseNumber ?? "on file"}). ` +
                   `This renewal is for that record and it is already selected. Do NOT ask the customer to choose between the records, and do not list the others. ` +
                   `Use THIS record's name and postal licence number in the summary.\n` +
                   ((await withOutstanding(l)) || JSON.stringify(l)),
