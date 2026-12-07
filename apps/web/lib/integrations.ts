@@ -800,6 +800,17 @@ export interface EpglRequestFacts {
    */
   accountId?: string;
   /**
+   * That account's own Name and Arabic company name, as EPGL hold them.
+   *
+   * 7 December 2026, staging renewal of TRAHEEL (0015f00000ic9okAAA): the
+   * composite carried Name "7X TEST - DO NOT PROCESS - 20261022A" — another
+   * company the signed-in person is a contact on — and EPGL refused it, rightly:
+   * "A company with the same name already exists". A submission to an existing
+   * record is not a rename; its names are stamped from the record.
+   */
+  accountName?: string;
+  accountNameAr?: string;
+  /**
    * The ACCOUNTANT's own email, from the case rather than from the composite.
    *
    * EPGL confirmed on 29 September that their handler matches a Contact on
@@ -1059,6 +1070,13 @@ export function withEpglRequestFields(
         b.Id = facts.accountId;
         account.body = b;
         patched = true;
+      }
+      for (const [field, value] of [["Name", facts.accountName], ["EPG_Company_Name_Arabic__c", facts.accountNameAr]] as const) {
+        if (value && b[field] !== undefined && b[field] !== value) {
+          b[field] = value;
+          account.body = b;
+          patched = true;
+        }
       }
     }
     // The children point at the account by id or by @{reference}. An id that was
