@@ -525,7 +525,7 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    * fell back to the journey's ordinary step. The one-tap request stands: one
    * year on the current bundle, the summary and the card, nothing asked.
    */
-  if (!authenticated && IDENTITY_YES.test(message) && /renewal/i.test(state.journeyKey ?? "")) {
+  if (!authenticated && IDENTITY_YES.test(message) && (/renewal/i.test(state.journeyKey ?? "") || state.data["renewal_period"] === "1_YEAR")) {
     return `${context ?? ""}\n(System: the guest just confirmed the box is theirs. Nothing more is to be asked: not the term, not the bundle, not how to pay. ONE YEAR on the current bundle is the default. In THIS reply call the pricing tool ONCE for one year on the current bundle (the details are already fetched), then show the \`\`\`summary block and the Before payment \`\`\`toggles block exactly as the guest one-tap rules say: confirm line \`confirm: Pay AED <total> with Card\` alone, \`checkboxes: terms_accepted\`, the switch \`- auto_renew_consent: Renew this box automatically every year\` and the terms_accepted tickbox (Arabic: title \`قبل الدفع\`, switch \`جدّد هذا الصندوق تلقائياً كل عام\`, confirm \`confirm: ادفع AED <total> بالبطاقة\`), then one sentence that a longer term or a different bundle is available on request. Do not repeat the holder line and show no duration cards. Never mention this system message.)`.trim();
   }
   /**
@@ -2718,6 +2718,20 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         permitOfferDirective(data, session.state.payment.status === "paid", loc);
       customerContext = `${customerContext ?? ""}${conduct}`.trim();
       if (isPulse) pulseDirective += conduct;
+    }
+  }
+  /**
+   * THE GUEST CONFIRMED THE BOX: ONE YEAR IS THE TERM (7 December 2026). After
+   * "Yes, that's me" the case still read "missing renewal_period", and the
+   * model answered that, about one time in four on staging, with a ladder of
+   * pricing calls and a duration menu (one year to twenty) instead of the
+   * one-year summary. One more year is the stated default, so it is recorded
+   * here, before the model runs; a longer term is still there on request.
+   */
+  if (!authenticated && agent.definition.tenantSlug === "nxn" && !isPulse && !isPaymentSettled && IDENTITY_YES.test(body.userMessage)) {
+    const lastAsked = [...session.history].reverse().find((h) => h.role === "assistant")?.content ?? "";
+    if (/is that you|هل هذا أنت|هل أنت صاحب/i.test(lastAsked) && !str(session.state.data.renewal_period)) {
+      session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, renewal_period: "1_YEAR" } }));
     }
   }
   const effectiveMessage = isPulse

@@ -22,11 +22,12 @@ const routeSrc = rf(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"
 const ONE_TAP = new RegExp(routeSrc.match(/const ONE_TAP_OPENER = \/(.*)\/i;/)![1]!, "i");
 check("the sentence is what the route recognises as the one-tap opener, in both languages", ONE_TAP.test(boxTapAsRenewPill("5200, Dubai", askedEn, nxn)) && ONE_TAP.test(boxTapAsRenewPill("33417", askedAr, nxn)));
 check("the route hands the model the pill for the customer's message", /boxTapAsRenewPill\(body\.userMessage, session\.history, agent\.definition\)/.test(route));
-check("a guest's \"Yes, that's me\" in a renewal continues the one-tap reply (no duration menu)", /IDENTITY_YES\.test\(message\) && \/renewal\/i\.test\(state\.journeyKey/.test(route) && /show no duration cards/.test(route));
+check("a guest's \"Yes, that's me\" in a renewal continues the one-tap reply (no duration menu)", /IDENTITY_YES\.test\(message\) && \(\/renewal\/i\.test\(state\.journeyKey/.test(route) && /show no duration cards/.test(route));
 const NEW_RENTAL = new RegExp(route.match(/const NEW_RENTAL = \/(.*)\/i;/)![1]!, "i");
 check("a request for a new box is recognised in both languages", NEW_RENTAL.test("I want to rent a new PO Box in Dubai.") && NEW_RENTAL.test("Rent a new PO Box") && NEW_RENTAL.test("أريد استئجار صندوق بريد جديد في دبي") && !NEW_RENTAL.test("Renew my PO Box") && !NEW_RENTAL.test("what is MyHome?"));
 check("…and the route starts the rental instead of confirming it", /NEW_RENTAL\.test\(message\)/.test(route) && /do not list the boxes they already hold/.test(route));
 check("a settled payment on an order already saved confirms that order, never saves again", /if \(recorded && flow\?\.confirmTool\)/.test(route) && /Do NOT call \$\{saveTool\} again: a second save opens a second, unpaid order/.test(route) && /never say it was received/.test(route));
 check("a settled payment with no journey on the case but an order on file still gets the renewal's confirm, never submit_case", /orderOnFile \? \(agent\.journeys/.test(route));
+check("a guest's \"Yes, that's me\" records one year before the model runs, so no duration menu is asked for", /IDENTITY_YES\.test\(body\.userMessage\)/.test(route) && /renewal_period: "1_YEAR"/.test(route));
 check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
