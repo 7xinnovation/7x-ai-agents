@@ -42,7 +42,13 @@ export function boxTapAsRenewPill(message: string, history: { role: string; cont
   for (const [re, en, ar] of EMIRATES) { if (re.test(rest)) { emirate = [en, ar]; rest = rest.replace(re, " "); break; } }
   if (/\p{L}/u.test(rest.replace(BUTTON_NOISE, " "))) return message; // they said something more: not a tap
   const last = [...history].reverse().find((h) => h.role === "assistant")?.content ?? "";
-  if (!ABOUT_RENEWAL.test(last)) return message;
+  // The renewal may be in the customer's own words rather than the question: "Renew my PO Box"
+  // → "What's your PO Box number and which emirate?" → "5200, Dubai" (7 Dec 2026, S3.2). The
+  // question must still be asking for a box, so a number given for anything else stays as typed.
+  const lastIdx = history.map((h) => h.role).lastIndexOf("assistant");
+  const userBefore = lastIdx > 0 ? [...history.slice(0, lastIdx)].reverse().find((h) => h.role === "user")?.content ?? "" : "";
+  const asksForBox = /(po\s*box|box)\s*(number|no\.?)|which\s+(po\s*)?box|رقم\s*(صندوق|الصندوق)|أي\s*صندوق/i.test(last);
+  if (!ABOUT_RENEWAL.test(last) && !(asksForBox && ABOUT_RENEWAL.test(userBefore))) return message;
   const arabic = /[؀-ۿ]/.test(message) || (!/[A-Za-z]/.test(message) && /[؀-ۿ]/.test(last));
   // The full opener sentence (the persona names it for guests too), not the short pill: the
   // one-tap rules key on it, and "for one more year, same bundle and options" leaves the model

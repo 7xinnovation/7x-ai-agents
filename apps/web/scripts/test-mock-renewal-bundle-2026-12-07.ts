@@ -33,5 +33,20 @@ for (const [id, want] of [["IN", 300], ["MYHOME3", 695], ["MYHOMEF", 995], ["MYB
   const q = await simulateNxnMockOp("nxnstaging__post_api_Guest_Renewal_Pricing", { body: { newBundleId: id, expiryDate: "2027-02-03T00:00:00" } });
   check(`${id} → AED ${want}`, JSON.parse(q!.raw!).annualPrice === want, JSON.parse(q!.raw!).annualPrice);
 }
+
+console.log("\nPricing asked with no expiry and no bundle, as in S2.1");
+const bare = { body: { boxNumber: "33417", emirateCode: "AUH", expiryDate: "" } };
+const today = new Date("2026-12-07T00:00:00Z");
+const f2 = correctPricingInputs(bare, { box: "33417", iso: "2026-02-03", bundle: "MYBOX1" }, today) as any;
+check("the expiry becomes the box's anniversary, one year on, in the future (03-02-2027)", f2?.body?.expiryDate === "2027-02-03T00:00:00", f2?.body);
+check("the bundle becomes the box's own, as newBundleId", f2?.body?.newBundleId === "MYBOX1", f2?.body);
+check("the caller's input is not changed in place", bare.body.expiryDate === "" && !("newBundleId" in bare.body));
+const p2 = await simulateNxnMockOp("nxnstaging__post_api_Guest_Renewal_Pricing", f2);
+check("priced at AED 300 on the first call", JSON.parse(p2!.raw!).annualPrice === 300, JSON.parse(p2!.raw!).annualPrice);
+const noKey = correctPricingInputs({ body: { boxNumber: "50500" } }, { box: "50500", iso: "2026-08-19", bundle: "MYHOME3" }, today) as any;
+check("no expiry key at all: added as expiryDate (19-08-2027)", noKey?.body?.expiryDate === "2027-08-19T00:00:00", noKey?.body);
+const changing = correctPricingInputs({ body: { boxNumber: "50500", expiryDate: "2027-08-19T00:00:00", isBundleChanged: true } }, { box: "50500", iso: "2026-08-19", bundle: "MYHOME3" }, today) as any;
+check("a bundle change with no bundle named is left for the model, never filled with the old one", !changing || !("newBundleId" in changing.body), changing?.body);
+
 console.log(`\n${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

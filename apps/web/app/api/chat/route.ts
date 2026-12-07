@@ -4210,7 +4210,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         // when STARTING a journey, so skip it once a journey is active or on a pulse.
         let intentPromise: Promise<{ intent: string; confidence: number } | undefined> | undefined;
         if (!session.state.journeyKey && !isPulse && !isPaymentSettled && !isDocumentUploaded) {
-          intentPromise = classifyIntent(agent.definition, body.userMessage, body.locale)
+          // The message the model acts on: a guest's bare "5200, Dubai" after a renewal
+          // question is the renewal (lib/renewPill), and scored alone it came to 0.30 and
+          // made the gate ask "just to confirm" (7 Dec 2026, S3.2).
+          intentPromise = classifyIntent(agent.definition, effectiveMessage ?? body.userMessage, body.locale)
             .then((intent) => {
               void emitEvent({
                 type: "intent.identified",
