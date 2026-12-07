@@ -84,7 +84,7 @@ for (const locale of ["ar", "en"] as const) {
 console.log("\nThe route");
 const route = src("../app/api/chat/route.ts");
 check("the guard is built for every turn", /const register = arabicRegisterGuard\(\)/.test(route));
-check("…and sits in the reply pipeline, all three places, outside every other guard but the internals", (route.match(/internals\.push\(register\.push\((?:dashes\.push\()?(?:addrs\.push\()?bareAck\.push\(/g) ?? []).length === 3);
+check("…and sits in the reply pipeline, all three places, outside every other guard but the internals", (route.match(/internals\.push\(register\.push\((?:dashes\.push\()?(?:addrs\.push\()?(?:claims\.push\()?bareAck\.push\(/g) ?? []).length === 3);
 check("…and is flushed at the end of the turn", /\+ register\.flush\(\)\) \+ internals\.flush\(\)/.test(route));
 check("…and a correction is logged", /arabic_register_corrected/.test(route));
 

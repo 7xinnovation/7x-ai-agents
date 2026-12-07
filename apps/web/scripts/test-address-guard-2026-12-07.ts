@@ -21,6 +21,6 @@ let same = true;
 for (let t = 0; t < 60 && same; t++) { const g = addressGuard(); let out = ""; for (let i = 0; i < whole.length;) { const n = 1 + Math.floor(rand() * 9); out += g.push(whole.slice(i, i + n)); i += n; } out += g.flush(); if (out !== want) { same = false; console.log("   streamed:", JSON.stringify(out)); console.log("   whole:   ", JSON.stringify(want)); } }
 check("any chunking gives the whole-text result", same);
 const route = readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
-check("wired into all three places of the reply pipeline, flushed, and logged", (route.match(/dashes\.push\(addrs\.push\(bareAck\.push\(/g) ?? []).length === 3 && /\+ addrs\.flush\(\)\) \+ dashes\.flush\(\)/.test(route) && /reply_address_removed/.test(route));
+check("wired into all three places of the reply pipeline, flushed, and logged", (route.match(/dashes\.push\(addrs\.push\((?:claims\.push\()?bareAck\.push\(/g) ?? []).length === 3 && /\+ addrs\.flush\(\)\) \+ dashes\.flush\(\)/.test(route) && /reply_address_removed/.test(route));
 check("tool results are traced back only for test sessions, and only where mock is allowed", /traceToolResults: uaePassMockAllowed\(\) && \(session\.userRef === MOCK_PERSONA_SUB \|\| body\.mock === true \|\| body\.sandbox === true\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
