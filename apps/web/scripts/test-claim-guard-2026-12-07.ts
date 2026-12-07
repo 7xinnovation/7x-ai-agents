@@ -12,6 +12,15 @@ check("'will contact you shortly' → 'will contact you'", f("They will contact 
 check("Arabic: the day goes", f("سيتواصل معك الفريق اليوم على الرقم المسجل.") === "سيتواصل معك الفريق على الرقم المسجل.", f("سيتواصل معك الفريق اليوم على الرقم المسجل."));
 check("Arabic price guess goes", f("الأسعار تختلف حسب الإمارة. هل تريد البدء؟") === "هل تريد البدء؟", f("الأسعار تختلف حسب الإمارة. هل تريد البدء؟"));
 for (const keep of ["The renewal fee is AED 695.00 for one year.", "Your PO Box 50500 is renewed until 19-08-2027.", "Prices come from Emirates Post's live system.", "A longer term or a different bundle is available on request.", "The team will call you on +971 50 555 0142."]) check(`untouched: ${keep}`, f(keep) === keep, f(keep));
+// 7 Dec audit, S1.4 and S7.2: a cause nobody reported, a note nobody made.
+const s14 = "أما الإيصال بالبريد الإلكتروني فلم يُرسَل بسبب عطل مؤقت في الإرسال. احتفظ برقم المرجع.";
+check("Arabic: the invented cause goes, the fact stays", f(s14) === "أما الإيصال بالبريد الإلكتروني فلم يُرسَل. احتفظ برقم المرجع.", f(s14));
+check("English: 'due to a temporary fault' goes", f("The receipt could not be emailed due to a temporary fault. Download it below.") === "The receipt could not be emailed. Download it below.", f("The receipt could not be emailed due to a temporary fault. Download it below."));
+const s72 = "I've noted that you need a replacement key and are available any time today. Let me add this to your existing enquiry.\nYour enquiry **INQ-00000279** is on file.";
+check("S7.2: the claimed note and the promised addition go, the case stays (a blank line left is invisible in markdown)", f(s72).trim() === "Your enquiry **INQ-00000279** is on file.", f(s72));
+check("'Let me raise an updated enquiry' goes", f("The details are not on that record. Let me raise an updated enquiry with the full details. Anything else?") === "The details are not on that record. Anything else?", f("The details are not on that record. Let me raise an updated enquiry with the full details. Anything else?"));
+check("Arabic: 'سأضيف ذلك إلى طلبك' goes", f("سأضيف ذلك إلى طلبك الحالي. هل من شيء آخر؟") === "هل من شيء آخر؟", f("سأضيف ذلك إلى طلبك الحالي. هل من شيء آخر؟"));
+for (const keep2 of ["I've raised enquiry INQ-00000279 for you.", "Your enquiry has been logged under ENQ-1234.", "Let me check the renewal details for PO Box 50500.", "بسبب انتهاء صلاحية الصندوق، يمتد التجديد إلى الذكرى السنوية القادمة."]) check(`untouched: ${keep2}`, f(keep2) === keep2, f(keep2));
 const fence = "```cards\n- title: MyBox\n  desc: Fees vary by branch\n```";
 check("fences untouched", f(fence) === fence);
 let rng = 3; const rand = () => { rng = (rng * 1103515245 + 12345) & 0x7fffffff; return rng / 0x7fffffff; };
