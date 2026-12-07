@@ -131,6 +131,17 @@ export function stagingTestBoxNumbers(
 /** Simulate a mock EP response for the ops that can't hit the real API; null = not simulated. */
 /** The last simulated renewal order, so the simulated confirm can answer for it. */
 let lastSimulatedOrder: { ref: string; amount: number } | null = null;
+/**
+ * Every simulated guest order by its reference (7 Dec 2026). The confirm read
+ * only the LAST order, so two test conversations renewing at the same time had
+ * the second's confirm answer with the first's amount and reference; the route
+ * rightly refused it and the renewal looked unrecorded.
+ */
+const simulatedOrders = new Map<string, { ref: string; amount: number }>();
+function referenceIn(inp: Record<string, unknown>): string {
+  const flat = JSON.stringify(inp ?? {});
+  return flat.match(/sim-[a-z0-9]+/i)?.[0] ?? "";
+}
 
 /**
  * THE PAYABLE SANDBOX (2026-10-14).
@@ -424,8 +435,10 @@ export async function simulateNxnMockOp(
     if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
     body = body || {};
     const total = Number(body.totalAmount ?? body.amount ?? 0) || rateForBundleId(String(body.newBundleId ?? body.NewBundleId ?? ""));
-    const ref = `sim-${Date.now().toString(36)}`;
+    const ref = `sim-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
     lastSimulatedOrder = { ref, amount: total };
+    simulatedOrders.set(ref, lastSimulatedOrder);
+    if (simulatedOrders.size > 500) simulatedOrders.delete(simulatedOrders.keys().next().value!);
     return ok({
       isSuccess: true, simulated: true,
       payload: {
@@ -440,7 +453,8 @@ export async function simulateNxnMockOp(
     });
   }
   if (t.includes("guest_renewal_confirmpayment")) {
-    const order = lastSimulatedOrder;
+    const asked = referenceIn(inp);
+    const order = (asked && simulatedOrders.get(asked)) || lastSimulatedOrder;
     return ok({
       isSuccess: true, simulated: true,
       payload: { isPaymentSuccess: true, amountPaid: order?.amount ?? 0, referenceNumber: order?.ref ?? "", paymentDetails: { simulated: true } },

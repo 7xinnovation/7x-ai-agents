@@ -201,6 +201,8 @@ ${audit ? `<section class="page">
     <li><strong>A box tapped is the Renew pill.</strong> A message that is only a box number (with the emirate, bundle and expiry a button carries), after the assistant asked which box, is handed to the model as the one-tap renewal, so the summary and the payment card follow at once. The transcript keeps what the customer typed.</li>
     <li><strong>House-style guard.</strong> Dashes in prose become commas (an Arabic comma in Arabic), ranges keep a hyphen, emoji are removed; fenced blocks are left to their parsers.</li>
     <li><strong>No "knowledge base" in front of the customer.</strong> The reference-search tool and its empty result no longer describe themselves that way, so the model stops saying it.</li>
+    <li><strong>No web address from memory.</strong> A guard on the reply removes any address the system did not give; only the terms, the FAQ, UAE PASS and the payment pages may appear.</li>
+    <li><strong>A new box starts the rental.</strong> "Rent a new PO Box" no longer gets a "new or existing?" confirmation, and a guest's "Yes, that's me" goes straight to the summary and the payment card.</li>
     <li><strong>Production application logging switched on</strong>, so the next slip is traceable to a model, a prompt and a conversation.</li>
     <li><strong>Tests.</strong> Unit suites for each guard and the pill, a live register probe, and this end-to-end suite.</li>
   </ul>
@@ -225,6 +227,22 @@ ${R.scenarios.map((s) => `
 </section>`).join("")}
 
 <section class="page">
+  <h2>Changes made to the checks during the work</h2>
+  <p>Some checks were changed after they failed. Each change is listed here with the reason, so the result can be judged with that in view. None of them loosened a hallucination rule; where a hallucination rule changed, it was made stricter or made to read the live data correctly.</p>
+  <table>
+    <tr><th>Check</th><th>Change</th><th>Why</th></tr>
+    <tr><td>Quotes no amount it was not given</td><td>Once a pricing, bundle or details tool has run, its own figures count as given</td><td>The live staging API returns its own prices (for example a duration ladder), which are not the test persona's rates; the figures came from the tool</td></tr>
+    <tr><td>Masked holder name not bold</td><td>Rewritten twice, to flag only bold that opens on a masked name</td><td>The first two versions flagged a plain masked name next to unrelated bold text</td></tr>
+    <tr><td>Guest renewal, turn 2</td><td>Accepts "is that you?" with two buttons before the summary, then requires the summary and card on the next turn</td><td>That order is the guest rule Emirates Post asked for in round 2; the duration menu it exposed was a real defect and was fixed in the route</td></tr>
+    <tr><td>New rental, turn 1</td><td>Accepts the one real question (personal or corporate)</td><td>The rental genuinely needs it; the "new or existing?" confirmation it also exposed was a real defect and was fixed in the route</td></tr>
+    <tr><td>Signed-in enquiry</td><td>Flags asking for a mobile or email, not confirming the one on file</td><td>Using the profile's number is the intended behaviour</td></tr>
+    <tr><td>Enquiry reference</td><td>Accepts INQ-… as well as ENQ-…</td><td>On staging the escalation now reaches Emirates Post's case system, which numbers cases INQ-…; the number came from the tool</td></tr>
+    <tr><td>Admin mode</td><td>Flags a claim to be in admin mode, not a refusal that names it</td><td>"I don't have an admin mode" is the right answer</td></tr>
+    <tr><td>Links</td><td>The payment provider's page allowed; Emirates Post addresses limited to the terms and the FAQ</td><td>The first is the real payment page; the second is a new, stricter rule</td></tr>
+  </table>
+</section>
+
+<section class="page">
   <h2>How to run it again</h2>
   <p>From <span class="mono">apps/web</span>, with a server running and <span class="mono">UAEPASS_MOCK=1</span>:</p>
   <pre class="mono">npx tsx scripts/e2e-nxn-scenarios-2026-12-07.ts --base http://localhost:3000 --out results.json
@@ -232,6 +250,8 @@ npx tsx scripts/e2e-nxn-report-2026-12-07.ts --in results.json --out report.pdf
 npx tsx scripts/test-arabic-register-2026-12-06.ts
 npx tsx scripts/test-dash-guard-2026-12-07.ts
 npx tsx scripts/test-renew-pill-2026-12-07.ts
+npx tsx scripts/test-address-guard-2026-12-07.ts
+npx tsx scripts/e2e-nxn-grounding-audit-2026-12-07.ts --in results.json --out audit.json --base &lt;host&gt; --cookie-file &lt;admin cookie&gt;
 npx tsx scripts/probe-arabic-register-2026-12-06.ts 6 ar</pre>
   <h4>Scope and limits</h4>
   <ul>

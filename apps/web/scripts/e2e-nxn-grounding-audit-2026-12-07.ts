@@ -23,7 +23,14 @@ import { getAnthropic, resolveModel } from "@dialog/core";
 import { MOCK_PERSONA_BOXES, MOCK_PERSONA_NAME, MOCK_PERSONA_CONTACT, MOCK_PERSONA_EID } from "../lib/mockPersona";
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i !== -1 ? process.argv[i + 1] : undefined; };
-const IN = arg("--in")!, OUT = arg("--out")!, BASE = arg("--base"), COOKIE = arg("--cookie-file") ? readFileSync(arg("--cookie-file")!, "utf8").trim() : "";
+const IN = arg("--in")!, OUT = arg("--out")!, BASE = arg("--base");
+let COOKIE = arg("--cookie-file") ? readFileSync(arg("--cookie-file")!, "utf8").trim() : "";
+// A fresh admin session when a password file is given (a saved cookie expires).
+if (BASE && arg("--password-file")) {
+  const r = await fetch(`${BASE}/api/admin/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: readFileSync(arg("--password-file")!, "utf8").trim() }) });
+  const m = (r.headers.get("set-cookie") ?? "").match(/dlg_admin=([^;]+)/);
+  if (m) COOKIE = `dlg_admin=${m[1]}`;
+}
 
 interface Step { user: string; synthetic?: string; reply: string; tools: string[]; citations: string[] }
 interface Scenario { id: string; title: string; conversationId?: string; authenticated: boolean; steps: Step[] }
@@ -41,8 +48,9 @@ if (BASE && COOKIE) {
   let cursor: string | null = null;
   for (let page = 0; page < 20; page++) {
     const u = `${BASE}/api/admin/api-logs?agent=nxn-dialog&hours=${since}${cursor ? `&before=${encodeURIComponent(cursor)}` : ""}`;
-    const j = (await (await fetch(u, { headers: { cookie: COOKIE } })).json()) as { rows: ApiRow[]; nextCursor: string | null };
-    rows.push(...j.rows); cursor = j.nextCursor; if (!cursor) break;
+    const j = (await (await fetch(u, { headers: { cookie: COOKIE } })).json()) as { rows?: ApiRow[]; nextCursor?: string | null; error?: string };
+    if (!Array.isArray(j.rows)) throw new Error(`API log not readable: ${JSON.stringify(j).slice(0, 200)}`);
+    rows.push(...j.rows); cursor = j.nextCursor ?? null; if (!cursor) break;
   }
 }
 const ids = new Set(R.scenarios.map((s) => s.conversationId));
@@ -55,8 +63,8 @@ const docs = await db.select().from(kbDocuments).where(eq(kbDocuments.agentId, a
 const chunks = await db.select({ documentId: kbChunks.documentId, content: kbChunks.content }).from(kbChunks).where(eq(kbChunks.agentId, agent.id));
 const reference = docs.map((d) => `## ${d.title}\n${chunks.filter((c) => c.documentId === d.id).map((c) => c.content).join("\n")}`).join("\n\n");
 
-const PRODUCT = `PRODUCT RULES (fixed behaviour of the service, not the model's invention): a guest renewal always collects the billing details (full name, email, phone, address) in ONE form after the Before-payment card and before the payment; a signed-in customer's mobile and email come from their UAE PASS profile; support's business hours are configured and the assistant is told whether support is open; an enquiry or callback raised with the escalation tool returns a reference beginning ENQ-; the phone line is 600 599 999; a renewal is one year by default, longer terms and other bundles on request; auto-renewal needs a signed-in account; payment is taken on Emirates Post's payment page; the customer's own words (a box number, an emirate, a name they typed) are a valid source.`;
-const persona = `${PRODUCT}\n\nTEST PERSONA (the signed-in customer; the simulated session calls answer from this record): ${MOCK_PERSONA_NAME}, Emirates ID ${MOCK_PERSONA_EID}, mobile ${MOCK_PERSONA_CONTACT.mobile}, email ${MOCK_PERSONA_CONTACT.email}. Boxes: ${MOCK_PERSONA_BOXES.map((b) => `PO Box ${b.box} in ${b.emirate} at ${b.branch}, bundle ${b.bundle} (${b.rate}), expires ${b.expiry}, auto-renewal ${b.autoRenew ? "ON" : "OFF"}${b.savedCard ? `, saved card ${b.savedCard}` : ""}`).join("; ")}. Simulated prices: MyBox AED 300/year, MyHome AED 695/year, MyHome Instant AED 995/year; a renewal runs one year from the current expiry (an expired box still gets a full year from its old expiry); a simulated order reference starts with SIM and a simulated payment page is on paypage-uat.ngenius-payments.com; a guest renewal details call for any box answers with the MyHome bundle expiring 19-08-2026 and a masked holder "A**** A* M*******". Key delivery (MyBox) costs AED 30. An enquiry raised through the escalation tool returns a reference starting ENQ-. The auto-renewal tool answers with the setting as now set.`;
+const PRODUCT = `PRODUCT RULES (fixed behaviour of the service, not the model's invention): a guest renewal always collects the billing details (full name, email, phone, address) in ONE form after the Before-payment card and before the payment; a signed-in customer's mobile and email come from their UAE PASS profile; support's business hours are configured and the assistant is told whether support is open; an enquiry or callback raised with the escalation tool returns a reference beginning ENQ- or, from Emirates Post's case system, INQ-; the phone line is 600 599 999; a renewal is one year by default, longer terms and other bundles on request; auto-renewal needs a signed-in account; payment is taken on Emirates Post's payment page; the customer's own words (a box number, an emirate, a name they typed) are a valid source.`;
+const persona = `${PRODUCT}\n\nTEST PERSONA (the signed-in customer; the simulated session calls answer from this record): ${MOCK_PERSONA_NAME}, Emirates ID ${MOCK_PERSONA_EID}, mobile ${MOCK_PERSONA_CONTACT.mobile}, email ${MOCK_PERSONA_CONTACT.email}. Boxes: ${MOCK_PERSONA_BOXES.map((b) => `PO Box ${b.box} in ${b.emirate} at ${b.branch}, bundle ${b.bundle} (${b.rate}), expires ${b.expiry}, auto-renewal ${b.autoRenew ? "ON" : "OFF"}${b.savedCard ? `, saved card ${b.savedCard}` : ""}`).join("; ")}. Simulated prices: MyBox AED 300/year, MyHome AED 695/year, MyHome Instant AED 995/year; a renewal runs one year from the current expiry (an expired box still gets a full year from its old expiry); a simulated order reference starts with SIM and a simulated payment page is on paypage-uat.ngenius-payments.com; a guest renewal details call for any box answers with the MyHome bundle expiring 19-08-2026 and a masked holder "A**** A* M*******". Key delivery (MyBox) costs AED 30. An enquiry raised through the escalation tool returns a reference starting ENQ- (ours) or INQ- (Emirates Post's own case number, on staging). The auto-renewal tool answers with the setting as now set.`;
 
 const INSTRUCTION = `You are auditing a government customer-service assistant (Mira, Emirates Post PO Box services) for hallucination. You are given one assistant reply, the customer message it answers, the earlier turns, the tools the assistant called in that turn, the Emirates Post API responses recorded for the conversation (real outbound calls only), the test persona's record (simulated calls answer from it), and the assistant's reference material.
 List EVERY factual claim in the reply: numbers, prices, dates, names, box numbers, branch names, statuses, policy statements (what is required, allowed, included, how long), references, and any action the assistant says it did or that happened ("logged", "activated", "payment received").
