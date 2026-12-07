@@ -44,12 +44,21 @@ function validFor(bitmap: string, i: number): boolean {
 }
 
 /** Their emirate → regions table, live from the describe; the snapshot if that fails. */
-export async function regionTable(agentId: string, env: EnvKey): Promise<RegionTable> {
-  const key = `${agentId}:${env}`;
+/**
+ * `via` names the org: "newlaw" is EPGL 2.0's New Regulation integration;
+ * "1x" is EPGL 1.0's own (production's epro.my.salesforce.com), whose
+ * submissions met the same restricted picklist on 7 December (FB-2506) —
+ * "Deira" and "Port Saeed" rolled back twelve of the testers' applications.
+ */
+export async function regionTable(agentId: string, env: EnvKey, via: "newlaw" | "1x" = "newlaw"): Promise<RegionTable> {
+  const key = `${agentId}:${env}:${via}`;
   const hit = regionCache.get(key);
   if (hit && Date.now() - hit.at < REGION_TTL_MS) return hit.table;
   try {
-    const r = await epgl20Get(agentId, env, `${API}/sobjects/Account/describe`, "epgl_newlaw_account_describe");
+    const r =
+      via === "1x"
+        ? await (await import("./epglRead")).epglGet(agentId, env, "/sobjects/Account/describe", "epgl_account_describe")
+        : await epgl20Get(agentId, env, `${API}/sobjects/Account/describe`, "epgl_newlaw_account_describe");
     if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
     const d = JSON.parse(r.text) as { fields?: { name: string; picklistValues?: { value: string; active: boolean; validFor?: string | null }[] }[] };
     const emirates = (d.fields ?? []).find((f) => f.name === "EPG_Emirates__c")?.picklistValues ?? [];
@@ -241,13 +250,14 @@ export async function withEpglRegion(
   input: Record<string, unknown> | undefined,
   agentId: string,
   env: EnvKey,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  via: "newlaw" | "1x" = "newlaw"
 ): Promise<{ input: Record<string, unknown> | undefined; changed: string[]; refusal?: string }> {
   const body = (input?.body ?? null) as Record<string, unknown> | null;
   const items = Array.isArray(body?.compositeRequest) ? (body!.compositeRequest as Record<string, unknown>[]) : [];
   const accounts = items.filter((i) => /\/sobjects\/Account$/i.test(String(i?.url ?? "")) && i.body && typeof i.body === "object");
   if (!accounts.length) return { input, changed: [] };
-  const table = await regionTable(agentId, env);
+  const table = await regionTable(agentId, env, via);
   const changed: string[] = [];
   const next = accounts.map((item) => {
     const row = { ...(item.body as Record<string, unknown>) };

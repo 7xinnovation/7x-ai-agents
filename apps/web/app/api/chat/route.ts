@@ -1833,6 +1833,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     // counts. Read by the guard against a second create (lib/integrations).
     epglApplicationId: agent.definition.tenantSlug === "epgl" ? () => epglApplication.id || null : undefined,
     epglCaseData: agent.definition.tenantSlug === "epgl" ? () => liveState.data as Record<string, unknown> : undefined,
+    epglMissingDocuments:
+      agent.definition.tenantSlug === "epgl"
+        ? () => missingDocuments(agent.definition, liveState, body.locale === "ar" ? "ar" : "en")
+        : undefined,
     rememberEpglApplicationId:
       agent.definition.tenantSlug === "epgl"
         ? async (applicationId: string) => {
@@ -4291,6 +4295,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         send({
           type: "session",
           conversationId: session.conversationId,
+          // What the SERVER holds, so the header cannot say "Sign in" on a
+          // conversation that is signed in (FB-2498, 7 December 2026).
+          authenticated: session.authenticated,
           ...(session.expired ? { expired: session.expired } : {}),
         });
         if (signInBanner) send({ type: "auth_required", reason: signInBanner });
