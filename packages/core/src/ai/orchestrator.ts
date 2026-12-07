@@ -7,6 +7,23 @@ import { TOOL_DEFS, dispatchTool, type DispatchInput } from "./tools";
 import { findJourney } from "../case/engine";
 
 /**
+ * NO TOOL RESULT IS BIGGER THAN A TURN CAN HOLD.
+ *
+ * 7 Dec 2026, prod: one renewal-details result carried an agent's ID photos as
+ * base64 and the prompt reached 2,099,214 tokens against a 1,000,000 limit, so
+ * the turn failed outright. The integration layer now strips file bytes where
+ * a response is read; this is the backstop for anything else that grows: a
+ * result past the cap is cut, and the model is told it was cut.
+ */
+export const MAX_TOOL_RESULT_CHARS = 60_000;
+export function boundedToolResult(result: string): string {
+  const s = String(result ?? "");
+  if (s.length <= MAX_TOOL_RESULT_CHARS) return s;
+  console.warn(JSON.stringify({ ts: new Date().toISOString(), level: "warn", msg: "tool_result_capped", from: s.length, to: MAX_TOOL_RESULT_CHARS }));
+  return s.slice(0, MAX_TOOL_RESULT_CHARS) + `\n…(result cut at ${MAX_TOOL_RESULT_CHARS} of ${s.length} characters; do not guess at what was cut, say that detail is not available)`;
+}
+
+/**
  * Detect a successful apiFlow submission from a Salesforce-style composite (or
  * plain success) tool result. The gateway always returns HTTP 200, so we judge
  * by the body: at least one success marker and no rollback / failure marker.
@@ -21,6 +38,7 @@ import { findJourney } from "../case/engine";
  * webhook notifies against it and the documents attach to it -- so this travels
  * beside it rather than replacing it.
  */
+
 export function submissionLabel(result: string): string | null {
   const m = /LICENCE REQUEST NUMBER:\s*(\S+)/.exec(result);
   return m?.[1] ?? null;
@@ -532,7 +550,7 @@ export async function* runTurn(input: RunTurnInput): AsyncGenerator<Orchestrator
           // What the model was told, when the audit does not say (DIALOG_DEBUG_TOOLS=1).
           if (process.env.DIALOG_DEBUG_TOOLS === "1") console.log(`[tool] ${tu.name} ${r.isError ? "ERROR" : "ok"} ${String(r.result).slice(0, 700).replace(/\s+/g, " ")}`);
           if (input.traceToolResults) yield { type: "tool_trace", tool: tu.name, result: String(r.result).slice(0, 12000) };
-          toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: r.result, is_error: r.isError });
+          toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: boundedToolResult(r.result), is_error: r.isError });
           // apiFlow journeys complete through a backend saveTool (e.g. Salesforce
           // submitLicenseRequest), not the internal submit_case. When the active
           // journey's saveTool succeeds, surface it as a submission so completion
@@ -611,7 +629,7 @@ export async function* runTurn(input: RunTurnInput): AsyncGenerator<Orchestrator
         toolResults.push({
           type: "tool_result",
           tool_use_id: tu.id,
-          content: res.result,
+          content: boundedToolResult(res.result),
           is_error: res.isError,
         });
       }

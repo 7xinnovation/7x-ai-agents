@@ -91,6 +91,7 @@ import { dashGuard } from "@/lib/dashGuard";
 import { addressGuard } from "@/lib/addressGuard";
 import { claimGuard } from "@/lib/claimGuard";
 import { boxTapAsRenewPill } from "@/lib/renewPill";
+import { messageTooLong, tooLongReply } from "@/lib/messageSize";
 import { branchNarrationGuard, branchIndex, branchNamedIn } from "@/lib/branchName";
 import { setAutoRenew } from "@/lib/nxnAutoRenew";
 import { pulseServiceFor, pulseSurveyToken, pulseIsSandbox } from "@/lib/customerPulse";
@@ -1115,6 +1116,25 @@ export async function POST(req: NextRequest) {
     return new Response(JSON.stringify({ error: parsed.error.flatten() }), { status: 400 });
   }
   const body = parsed.data;
+
+  // A message over the size cap never reaches the model (lib/messageSize):
+  // 7 Dec 2026 prod had first turns refused at 2,099,214 tokens.
+  if (messageTooLong(body.userMessage)) {
+    const { locale, reply } = tooLongReply(body.userMessage, body.locale);
+    log.warn("user_message_too_long", { agentSlug: body.agentSlug, conversationId: body.conversationId ?? null, chars: body.userMessage.length });
+    const enc = new TextEncoder();
+    return new Response(
+      new ReadableStream({
+        start(c) {
+          if (locale !== body.locale) c.enqueue(enc.encode(sse({ type: "locale", locale })));
+          c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
+          c.enqueue(enc.encode(sse({ type: "done", message: reply })));
+          c.close();
+        },
+      }),
+      { headers: SSE_HEADERS }
+    );
+  }
 
   const agent = await getAgentBySlug(body.agentSlug);
   if (!agent) return new Response(JSON.stringify({ error: "agent_not_found" }), { status: 404 });
