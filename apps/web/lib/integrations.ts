@@ -5,6 +5,8 @@ import { and, eq, desc } from "drizzle-orm";
 import type { ApiOperation } from "./openapi";
 import { encryptSecret, decryptSecret, isEncrypted } from "./crypto";
 import { redactGuestPII } from "./pii";
+import { withoutFileBytes } from "./fileBytes";
+import { log } from "./logger";
 
 /**
  * WHAT A FAILED CALL IS, AND WHAT IT IS NOT.
@@ -6050,6 +6052,15 @@ export async function executeOperation(
      * read before the branching and reused.
      */
     let text = await res.text();
+    // File bytes (an agent's ID photos inside Guest/Renewal/Details) go before
+    // anything reads the body: 7 Dec 2026 they took a prompt to 2.1M tokens.
+    {
+      const stripped = withoutFileBytes(text);
+      if (stripped.omitted) {
+        log.info("response_files_omitted", { path: op.path, files: stripped.omitted, from: text.length, to: stripped.text.length });
+        text = stripped.text;
+      }
+    }
     record({ status: res.status, ok: res.ok, responseBody: text });
 
     // Backend says auth is required/insufficient — translate to guidance instead
