@@ -19,9 +19,19 @@ const GUESS = new RegExp(
     String.raw`[^.!?\n]*\bthis\s+sometimes\s+happens\b[^.!?\n]*[.!?]?`,
     String.raw`[^.؟!\n]*(?:الأسعار|السعر|الرسوم)[^.؟!\n]*(?:تختلف|يختلف|تتفاوت|يتفاوت|تعتمد|يعتمد)[^.؟!\n]*[.؟!]?`,
     String.raw`[^.؟!\n]*(?:قد يكون|ربما يكون)\s+(?:هذا\s+)?(?:خلل|عطل|تأخير)\s+(?:مؤقت|مؤقتاً|تقني)[^.؟!\n]*[.؟!]?`,
+    // A claimed note or addition no tool made (S7, 7 Dec: "I've noted that you need a replacement key…
+    // Let me add this to your existing enquiry", after the escalation said NOTHING was added).
+    String.raw`[^.!?\n]*\bI(?:'ve|\s+have)\s+(?:noted|made\s+a\s+note\s+of)\s+(?:that|your\s+(?:availability|preference|preferred|request))\b[^.!?\n]*[.!?]?`,
+    String.raw`[^.!?\n]*\b(?:let\s+me|I'll|I\s+will)\s+(?:add|append)\s+(?:this|that|it|these\s+details)\s+to\s+(?:your|the)\s+(?:existing\s+|open\s+|current\s+)?(?:enquiry|inquiry|case|request|ticket)\b[^.!?\n]*[.!?]?`,
+    String.raw`[^.!?\n]*\b(?:let\s+me|I'll|I\s+will)\s+raise\s+an?\s+updated\s+(?:enquiry|inquiry|case|request)\b[^.!?\n]*[.!?]?`,
+    String.raw`[^.؟!\n]*(?:دوّنت|دونت|سجّلت ملاحظة|سجلت ملاحظة|أضفت (?:ذلك|هذا|هذه التفاصيل) إلى|سأضيف (?:ذلك|هذا|هذه التفاصيل) إلى)[^.؟!\n]*[.؟!]?`,
   ].join("|"),
   "gi"
 );
+
+/** "…was not sent due to a temporary fault" → "…was not sent": a cause nobody reported. */
+const CAUSE_EN = /\s*\b(?:due\s+to|because\s+of)\s+(?:a\s+)?(?:temporary|technical|brief)\s+(?:issue|fault|glitch|problem|error|outage|delay)\b[^.,;!?\n]*/gi;
+const CAUSE_AR = /\s*بسبب\s+(?:عطل|خلل|مشكلة|تأخير)\s*(?:مؤقت|مؤقتة|تقني|تقنية|فني|فنية)?[^.،؟!\n]*/g;
 
 /** "will call you today" → "will call you": a time promised for someone else. */
 const WHEN_EN = /\b(will\s+(?:call|contact|reach(?:\s+out\s+to)?|get\s+back\s+to|get\s+in\s+touch\s+with)\s+you(?:\s+back)?(?:\s+on\s+[^.!?\n]*?)?)\s+(today|tomorrow|shortly|soon|within\s+[^.,;!?\n]+|in\s+the\s+next\s+[^.,;!?\n]+|by\s+(?:the\s+end\s+of\s+)?(?:today|tomorrow))\b/gi;
@@ -34,6 +44,8 @@ export function fixClaims(text: string): { text: string; removed: string[] } {
     .map((part, i) => {
       if (i % 2 === 1) return part;
       let p = part.replace(GUESS, (m) => { removed.push(m.trim()); return ""; });
+      p = p.replace(CAUSE_EN, (m) => { removed.push(m.trim()); return ""; });
+      p = p.replace(CAUSE_AR, (m) => { removed.push(m.trim()); return ""; });
       // "on <number>" between the verb and the time is kept: "will call you on +971 … today" → "will call you on +971 …"
       p = p.replace(WHEN_EN, (_m, keep: string, when: string) => { removed.push(when.trim()); return keep; });
       p = p.replace(WHEN_AR, (m, keep: string) => { removed.push(m.slice(keep.length).trim()); return keep; });

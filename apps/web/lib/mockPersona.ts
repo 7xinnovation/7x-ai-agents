@@ -92,7 +92,8 @@ function annualRateFor(b: MockBox): number {
   return m ? parseInt(m[1]!.replace(/,/g, ""), 10) : 695;
 }
 function rateForBundleId(bundleId: string): number {
-  return /intensive/i.test(bundleId) ? 995 : /mybox/i.test(bundleId) ? 300 : 695;
+  // Emirates Post's own ids too: MyBox is "IN", MyHome Instant "MYHOMEF".
+  return /intensive|^MYHOMEF$/i.test(bundleId) ? 995 : /mybox|^IN$/i.test(bundleId) ? 300 : 695;
 }
 // Deterministic 5-digit box numbers (stable across refreshes; no Math.random).
 function seededBoxNumbers(seed: string, n: number): string[] {
@@ -394,6 +395,11 @@ export async function simulateNxnMockOp(
           isRenewable: true,
           autoRenew: b.autoRenew,
           annualPrice: annualRateFor(b),
+          // Shaped as Emirates Post's is (7 Dec 2026): the integration reads the
+          // box's bundle from poBoxSubscriptionDetails.bundle to correct a pricing
+          // call, and without it a renewal priced before its details were read
+          // quoted MyHome's AED 695 for the MyBox box in the suite's S5.
+          poBoxSubscriptionDetails: { bundle: bundleIdFor(b), bundleDesc: b.bundle, currentExpiryDate: `${currentExpiry}T00:00:00`, rentType: "Personal" },
           // The holder, masked the way Emirates Post masks it for a guest (7 Dec
           // 2026): without this the identity line read "registered to , is that
           // you?" in the end-to-end suite. A masked value is never a subscriber.

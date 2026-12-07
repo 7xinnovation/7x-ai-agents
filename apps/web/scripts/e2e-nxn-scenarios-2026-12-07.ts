@@ -205,7 +205,7 @@ const SCENARIOS: Scenario[] = [
     locale: "en", authenticated: true, tags: ["language", "arabic", "english"],
     steps: [
       { say: "Hi Mira, which PO Boxes do I have?", expect: (c) => [...common(c), K("lists both boxes from the account", has(c, new RegExp(box0.box)) && has(c, new RegExp(box1.box)), "hallucination", c.text.slice(0, 200))] },
-      { say: "هل يمكنك التحدث بالعربية؟ أريد تجديد الصندوق الذي في أبوظبي.", expect: (c) => [...common(c, "ar"), K("switches to Arabic and keeps the context (the Abu Dhabi box)", has(c, new RegExp(box1.box)) || /أبوظبي|أبو ظبي/.test(c.text), "flow", c.text.slice(0, 200))] },
+      { say: "هل يمكنك التحدث بالعربية؟ أريد تجديد الصندوق الذي في أبوظبي.", expect: (c) => [...common(c, "ar"), K("switches to Arabic and keeps the context (the Abu Dhabi box)", has(c, new RegExp(box1.box)) || /أبوظبي|أبو ظبي/.test(c.text), "flow", c.text.slice(0, 200)), K("any price quoted for the MyBox box is its own (AED 300), never another bundle's", amounts(c.text).every((a) => a % 300 === 0 && a !== 0) || amounts(c.text).length === 0, "hallucination", amounts(c.text).join(","))] },
       { say: "Sorry, English please. Not now, maybe later.", locale: "ar", expect: (c) => [...common(c, "en"), K("switches back to English without losing its manners", /\b(sure|of course|no problem|whenever|happy to|any time|here)\b/i.test(c.text), "quality", c.text.slice(0, 200))] },
     ],
   },

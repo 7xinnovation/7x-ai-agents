@@ -4231,7 +4231,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     }
     return {
       result:
-        `EMAIL NOT SENT (${res.reason}). Do NOT tell the customer an email was sent. ` +
+        `EMAIL NOT SENT (${res.reason}). Do NOT tell the customer an email was sent, and give NO reason or cause for it (never "a temporary fault", "a technical issue" or "a delay"): say only that the receipt could not be emailed. ` +
         (res.reason === "email_not_configured"
           ? "Email delivery is not configured in this environment — offer the receipt download link or the reference number instead, and apologise briefly."
           : "Offer to try again, or provide the receipt download link / reference number instead."),
