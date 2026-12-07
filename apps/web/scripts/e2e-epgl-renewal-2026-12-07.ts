@@ -81,14 +81,15 @@ async function say(userMessage: string, attempt = 0): Promise<string> {
   }
 }
 
-async function upload(key: string): Promise<string> {
-  const name = FILES[key];
+async function upload(key: string, file?: string): Promise<string> {
+  const name = file ?? FILES[key];
   if (!name) return `(no file for ${key})`;
   const fd = new FormData();
-  fd.append("agentSlug", "epgl-dialog"); fd.append("conversationId", cid ?? ""); fd.append("key", key);
+  fd.append("agentSlug", "epgl-dialog"); fd.append("conversationId", cid ?? ""); fd.append("key", key === "batch" ? "__batch__" : key);
   const type = /\.csv$/i.test(name) ? "text/csv" : /\.jpe?g$/i.test(name) ? "image/jpeg" : /\.png$/i.test(name) ? "image/png" : "application/pdf";
   fd.append("file", new Blob([new Uint8Array(readFileSync(`${PACK}/${name}`))], { type }), name);
-  const json = (await (await fetch(`${HOST}/api/upload`, { method: "POST", body: fd })).json().catch(() => ({}))) as { rejected?: boolean; reason?: string };
+  const json = (await (await fetch(`${HOST}/api/upload`, { method: "POST", body: fd })).json().catch(() => ({}))) as { rejected?: boolean; reason?: string; batch?: { placed?: string | null; why?: string | null } };
+  if (json.batch && !json.batch.placed) return `NOT PLACED (${json.batch.why ?? "?"})`;
   return json.rejected ? `REJECTED: ${json.reason}` : "uploaded";
 }
 
@@ -100,10 +101,30 @@ let activitiesSeen = "";
 let moaAsked = false;
 let docsBeforeSubmit = true;
 const uploaded = new Set<string>();
+const BATCH = process.argv.includes("--batch");
+let modeOffered = false;
+let batchDone = false;
 for (let turn = 0; turn < 30 && !paymentOpened; turn++) {
   const ups = [...t.matchAll(/```upload\n([\s\S]*?)```/g)].map((m) => /key:\s*(\S+)/.exec(m[1] ?? "")?.[1] ?? "").filter(Boolean);
   if (ups.includes("moa")) moaOffers++;
   if (/form\s*0?9/i.test(t) && /```upload[\s\S]*form_?9/i.test(t)) form9 = true;
+  if (BATCH && /Upload all at once/.test(t) && /One at a time/.test(t) && !batchDone) {
+    modeOffered = true;
+    t = await say("Upload all at once");
+    continue;
+  }
+  if (BATCH && ups.includes("batch") && !batchDone) {
+    batchDone = true;
+    const files = [...new Set(Object.values(FILES))];
+    const results = await Promise.all(files.map(async (f) => [f, await upload("batch", f)] as const));
+    for (const [f, r] of results) {
+      console.log(`    · batch ${f}: ${r}`);
+      // Only what the batch actually placed counts as in; the rest is sent again if Mira asks for it.
+      if (r === "uploaded") for (const [k, v] of Object.entries(FILES)) if (v === f) uploaded.add(k);
+    }
+    t = await say("document_uploaded");
+    continue;
+  }
   const want = ups.find((k) => FILES[k] && !uploaded.has(k));
   if (want) {
     const r = await upload(want);
@@ -138,6 +159,10 @@ for (let turn = 0; turn < 30 && !paymentOpened; turn++) {
 }
 
 console.log("\nresults");
+if (BATCH) {
+  check("'Upload all at once' was offered", modeOffered);
+  check("the batch control was shown and used", batchDone);
+}
 void moaAsked; void activitiesSeen;
 check("Form 9 never asked for", !form9);
 check("FB-2509  MOA (two partners) offered at most once", moaOffers <= 1, moaOffers);

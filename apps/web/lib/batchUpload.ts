@@ -143,7 +143,14 @@ export function batchCandidates(def: AgentDefinition, state: CaseState, locale: 
         out.push({ key: d.key, label: p[2] === "passport" ? "A partner's passport (any partner)" : "A partner's Emirates ID (any partner)" });
         continue;
       }
-      if (d.condition && !evalCondition(d.condition, data)) continue;
+      /**
+       * THE MOA BEFORE THE PARTNERS ARE COUNTED (7 December 2026). 1.0 asks for
+       * it only with two or more partners (partner_count >= 2) — a count read
+       * off the trade licence in this same batch. Until it is in, a slot that
+       * waits on it is offered rather than turning the file away.
+       */
+      const waitsOnCount = /\bpartner_count\b/.test(d.condition ?? "") && (data.partner_count === undefined || data.partner_count === null || data.partner_count === "");
+      if (d.condition && !waitsOnCount && !evalCondition(d.condition, data)) continue;
       out.push({
         key: d.key,
         label: tr(d.label, locale),
@@ -335,4 +342,20 @@ export function batchReportDirective(log: BatchLog, missing: { label: string }[]
     "After that, carry on with whatever the documents did NOT answer — ask only for that, never for something already read off a document. " +
     "A document a check refused is reported by the system on its own card; mention it in one line if one was refused."
   );
+}
+
+/**
+ * A batch file the classifier cannot read (it reads PDFs and images): placed
+ * by its format when exactly one slot of this application takes that format —
+ * a trial balance sent as .csv or .xlsx (7 December 2026: refused as "not a PDF
+ * or an image" in a batch, accepted as a single upload). Null otherwise.
+ */
+export function slotByFormat(def: AgentDefinition, state: CaseState, fileName: string, candidates: { key: string }[]): string | null {
+  const ext = (fileName.split(".").pop() ?? "").toLowerCase();
+  if (!ext || ["pdf", "png", "jpg", "jpeg", "webp", "gif", "heic"].includes(ext)) return null;
+  const j = def.journeys.find((x) => x.key === (state.journeyKey || "new_license"));
+  const formats = new Map<string, string[]>();
+  for (const s of j?.steps ?? []) for (const d of s.documents) formats.set(d.key, (d.acceptedFormats ?? []).map((f) => String(f).toLowerCase()));
+  const fits = candidates.filter((c) => (formats.get(c.key) ?? []).includes(ext));
+  return fits.length === 1 ? fits[0]!.key : null;
 }

@@ -9,7 +9,7 @@ import {
   DOC_TYPE_LABELS,
   classifyDocumentIntoSlot,
 } from "@dialog/core";
-import { BATCH_KEY, BATCH_LOG_KEY, UPLOAD_MODE_KEY, batchCandidates, assignPartnerSlot, type BatchLog } from "@/lib/batchUpload";
+import { BATCH_KEY, BATCH_LOG_KEY, UPLOAD_MODE_KEY, batchCandidates, assignPartnerSlot, slotByFormat, type BatchLog } from "@/lib/batchUpload";
 import { getDb, documents as documentsTable, conversations } from "@dialog/db";
 import { eq } from "drizzle-orm";
 import type { DocumentRequirement } from "@dialog/config";
@@ -159,7 +159,9 @@ export async function POST(req: NextRequest) {
     // English labels: they are read by the classifier, never shown.
     const candidates = batchCandidates(agent.definition, caseRow.state, "en");
     let choice: Awaited<ReturnType<typeof classifyDocumentIntoSlot>> = { key: null };
-    try {
+    const byFormat = slotByFormat(agent.definition, caseRow.state, file.name, candidates);
+    if (byFormat) choice = { key: byFormat, why: "placed by its format" };
+    else try {
       choice = await classifyDocumentIntoSlot({
         fileName: file.name,
         contentType: file.type || "application/octet-stream",
