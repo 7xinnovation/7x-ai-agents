@@ -4557,6 +4557,8 @@ export async function buildApiTools(
               `\n\nSHOW ALL ${names.length} OF THESE BUNDLES, every time, in this order: ${names.join(", ")}.` +
               ` They are what Emirates Post offers for this request and the customer chooses between them — leaving one out chooses for them.` +
               ` This holds in every language: an Arabic reply must carry all ${names.length} as well, with the Arabic name beside the English one.` +
+              // 7 Dec 2026, staging audit: a card read "MyHome Instant: ideal if you receive high volumes of mail", in no source.
+              ` Each card's desc says only what this result or the reference material says about that bundle (MyBox: collected at the branch; MyHome: delivered to the home address, key included; MyHome Instant: faster home delivery); add no selling points, frequencies, features or "ideal for" of your own.` +
               periodNote;
           }
 

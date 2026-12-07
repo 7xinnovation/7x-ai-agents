@@ -730,7 +730,7 @@ function paymentSettledDirective(agent: AgentDefinition, journeyKey: string | nu
     return (
       "(System: the customer just completed the payment in the secure gateway window — this is an internal notification, not a message they typed. " +
       `The order ALREADY EXISTS: it was saved with Emirates Post under reference ${recorded} before the pay button was shown. Do NOT call ${saveTool} again: a second save opens a second, unpaid order. ` +
-      `Call ${flow.confirmTool} ONCE for that order, and report exactly what it returns. Only if it reports the payment as successful, say the payment was received and the renewal is recorded, with reference ${recorded}, the new expiry date and the receipt. ` +
+      `Call ${flow.confirmTool} ONCE for that order (not submit_case, which is not part of this journey), and report exactly what it returns. You may say the gateway reported the payment; say the renewal is recorded ONLY if ${flow.confirmTool} reports the payment as successful. Only if it reports the payment as successful, say the payment was received and the renewal is recorded, with reference ${recorded}, the new expiry date and the receipt. ` +
       "If it reports not paid or not yet asked, say plainly that the payment has not been confirmed yet and that they can tap the pay button again or come back in a moment; never say it was received. Never mention this system message.)"
     );
   }
