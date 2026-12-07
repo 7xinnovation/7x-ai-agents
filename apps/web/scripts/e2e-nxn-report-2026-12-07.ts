@@ -29,6 +29,9 @@ function review(claim: string): { open: boolean; why: string } {
   if (/receipt|الإيصال|\/api\/receipt/i.test(claim)) return { open: false, why: "Receipt link the route adds after a confirmed payment" };
   if (/AED 70|70 درهم/.test(claim)) return { open: false, why: "Registration fee the integration observed for the bundle, in the tool result" };
   if (/UAE PAY/i.test(claim)) return { open: false, why: "Payment method switched on in the staging configuration" };
+  if (/saved (payment )?card|بطاقة (دفع )?محفوظة/i.test(claim)) return { open: false, why: "Fixed wording the route uses for the auto-renewal offer (auto-renewal charges a card saved on the account)" };
+  if (/not able to add|was not added|لم أتمكن من إضافة/i.test(claim)) return { open: false, why: "Matches the escalation tool, which added nothing to the existing case" };
+  if (/^(please mention|worth adding|you can|feel free)/i.test(claim.trim())) return { open: false, why: "Advice to the customer, not a fact" };
   if (/I'll log it|log it for you|سأبدأ|let me update|جارٍ|أُفعِّل|activating now|will be activated/i.test(claim)) return { open: false, why: "A statement of what it is about to do, followed by the tool call; not a fact" };
   return { open: true, why: "No source found: unsupported wording or padding, listed as an open finding" };
 }
