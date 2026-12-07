@@ -12,6 +12,7 @@
 import { withoutColumn } from "../lib/epglRead";
 import { epglLicenceItemCreates, withLicenceRegion, withoutLatinArabicNames } from "../lib/epglFields";
 import { matchRegion } from "../lib/epglRegister";
+import { withEpglRequestFields } from "../lib/integrations";
 import { EPGL_REGIONS_SNAPSHOT } from "../lib/epglRegionsSnapshot";
 import { batchCandidates, slotByFormat, offersBatch, offersBatch1x, journeyFromMessage1x, modeChoiceDirective, batchStartDirective, PARTNER_DOCS_HINT, MODE_LABELS } from "../lib/batchUpload";
 import type { AgentDefinition } from "@dialog/config";
@@ -100,6 +101,15 @@ check("…and not once one owner is counted", !counted.some((c) => c.key === "mo
 check("a .csv goes to the one slot that takes it", slotByFormat(renewalDef, fresh, "Trial Balance 2025-2026.csv", cands) === "trial_balance");
 check("a PDF is left to the classifier", slotByFormat(renewalDef, fresh, "x.pdf", cands) === null);
 check("a format no slot takes is not placed", slotByFormat(renewalDef, fresh, "notes.docx", cands) === null);
+
+// ---- 8. a submission to an existing record does not rename it ------------------
+const renamed = withEpglRequestFields(
+  { body: { compositeRequest: [{ method: "POST", url: "/services/data/v66.0/sobjects/Account", referenceId: "NewAccount", body: { Id: "0015f00000ic9okAAA", Name: "7X TEST - DO NOT PROCESS - 20261022A", EPG_Company_Name_Arabic__c: "اختبار X7" } }] } },
+  { accountId: "0015f00000ic9okAAA", accountName: "TRAHEEL DELIVERY SERVICES L.L.C", accountNameAr: "تراحيل لخدمات التوصيل ش.ذ.م.م" } as never
+) as { body: { compositeRequest: { body: Record<string, unknown> }[] } };
+const acc = renamed.body.compositeRequest[0]!.body;
+check("the record's own Name is sent", acc.Name === "TRAHEEL DELIVERY SERVICES L.L.C", acc.Name);
+check("…and its own Arabic name", acc.EPG_Company_Name_Arabic__c === "تراحيل لخدمات التوصيل ش.ذ.م.م", acc.EPG_Company_Name_Arabic__c);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

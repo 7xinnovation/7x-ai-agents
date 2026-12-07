@@ -1796,6 +1796,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             // JNT's renewal rolled back on "0015f00000XwXwXAAV", an id that does
             // not exist. See withEpglRequestFields.
             accountId: epglAccountId.value ?? undefined,
+            accountName: epglAccountId.value ? epglAccountNames.value?.name : undefined,
+            accountNameAr: epglAccountId.value ? epglAccountNames.value?.nameAr : undefined,
             // EPGL's own constants for the two services. Both were null on
             // LR-37172 — the model states them on a new licence and not on a
             // renewal, from one instruction covering both.
@@ -2954,6 +2956,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    * simply not sent.
    */
   const epglAccountId: { value: string | null } = { value: null };
+  /** The chosen account's names as EPGL hold them — see rememberLicenceRecordId. */
+  const epglAccountNames: { value: { name?: string; nameAr?: string } | null } = { value: null };
   /** Documents the create call already answered for, this turn. */
   const epglDocumentsHandled = { sent: [] as string[], refused: new Map<string, string>() };
   /**
@@ -3087,12 +3091,16 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    * which is how a renewal ended up addressed to a record with no licence on it
    * three times in one afternoon.
    */
-  const rememberLicenceRecordId = (c: { licenseRecordId?: string; accountId?: string } | undefined) => {
+  const rememberLicenceRecordId = (c: { licenseRecordId?: string; accountId?: string; name?: string; nameArabic?: string } | undefined) => {
     const id = String(c?.licenseRecordId ?? "").trim();
     const acc = String(c?.accountId ?? "").trim();
     if (!id && epglLicenceRecordId.value) return; // do not downgrade
     if (id) epglLicenceRecordId.value = id;
-    if (/^[a-zA-Z0-9]{15,18}$/.test(acc)) epglAccountId.value = acc;
+    if (/^[a-zA-Z0-9]{15,18}$/.test(acc)) {
+      epglAccountId.value = acc;
+      // Its own names, so a submission to it cannot rename it (7 December 2026).
+      epglAccountNames.value = { name: String(c?.name ?? "").trim() || undefined, nameAr: String(c?.nameArabic ?? "").trim() || undefined };
+    }
   };
   /**
    * A COMPANY WITHOUT A LICENCE IS NOT THE COMPANY BEING RENEWED.
