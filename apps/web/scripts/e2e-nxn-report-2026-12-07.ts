@@ -29,6 +29,9 @@ function review(claim: string): { open: boolean; why: string } {
   if (/receipt|الإيصال|\/api\/receipt/i.test(claim)) return { open: false, why: "Receipt link the route adds after a confirmed payment" };
   if (/AED 70|70 درهم/.test(claim)) return { open: false, why: "Registration fee the integration observed for the bundle, in the tool result" };
   if (/UAE PAY/i.test(claim)) return { open: false, why: "Payment method switched on in the staging configuration" };
+  if (/key (is )?included|comes? with (its|their|the) key|يأتي مفتاحها/i.test(claim)) return { open: false, why: "Reference material: MyHome and MyHome Instant boxes come with their key" };
+  if (/terms and conditions (link )?(domain|path)/i.test(claim)) return { open: false, why: "Link the route itself adds to every renewal card" };
+  if (/^(payment can be made with|paying with) UAE PAY/i.test(claim)) return { open: false, why: "Payment method switched on in the staging configuration" };
   if (/saved (payment )?card|بطاقة (دفع )?محفوظة/i.test(claim)) return { open: false, why: "Fixed wording the route uses for the auto-renewal offer (auto-renewal charges a card saved on the account)" };
   if (/not able to add|was not added|لم أتمكن من إضافة/i.test(claim)) return { open: false, why: "Matches the escalation tool, which added nothing to the existing case" };
   if (/^(please mention|worth adding|you can|feel free)/i.test(claim.trim())) return { open: false, why: "Advice to the customer, not a fact" };
