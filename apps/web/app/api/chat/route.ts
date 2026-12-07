@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod/v3";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Locale, tr, type AgentDefinition, type CaseState } from "@dialog/config";
-import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext } from "@dialog/core";
+import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry } from "@dialog/core";
 import { randomUUID } from "node:crypto";
 import { getDb, payments, documents as documentsTable, documentBlobs } from "@dialog/db";
 import { and, desc, eq } from "drizzle-orm";
@@ -63,12 +63,17 @@ import { contactSeed } from "@/lib/knownContact";
 import { boxNumberIn, mayManage } from "@/lib/boxOwnership";
 import { durationCardGuard } from "@/lib/durationCards";
 import {
-  cepHolderStep, cepNumberRecheck, CEP_REFUSED_KEY, CEP_NUMBER_KEY as EPGL_CEP_NUMBER_KEY, multiChoiceFromToggles, asksForFreshApplication, hasApplicationInProgress, freshApplication, freshApplicationDirective, openingDirective, productRulesDirective,
+  cepHolderStep, cepNumberRecheck, CEP_REFUSED_KEY, CEP_NUMBER_KEY as EPGL_CEP_NUMBER_KEY, HOLDS_CEP_KEY as EPGL_HOLDS_CEP_KEY, requiresCepLicence, multiChoiceFromToggles, asksForFreshApplication, hasApplicationInProgress, freshApplication, freshApplicationDirective, openingDirective, productRulesDirective, ownerFromPartner,
+  permitOfferAnswer, startsPermit, permitCarryOver, permitStartDirective, permitOfferDirective, permitAfterPaymentDirective,
+  PERMIT_OFFER_KEY, PERMIT_STARTED_KEY, CEP_APPLIED_WITH_KEY,
 } from "@/lib/epgl20Journey";
+import { licenceHolder, licenceNumberOf, holderCaseValues, HOLDER_VERIFIED_KEY } from "@/lib/epglRegister";
+/** The CEP number last looked up in EPGL's register, so each number is looked up once. */
+const HOLDER_CHECKED_KEY = "__cep_holder_checked";
 import { noUploadBeforeProductGuard, productOptions, productFromMessage, productDerived, productDefaults, chainGuards } from "@/lib/productCards";
 import {
   offersBatch, uploadModeFrom, productFirstDirective, modeChoiceDirective, epgl20ConductDirective, batchStartDirective, batchReportDirective,
-  missingDocuments, BATCH_LOG_KEY, UPLOAD_MODE_KEY, type BatchLog,
+  missingDocuments, optionalDocuments, BATCH_LOG_KEY, UPLOAD_MODE_KEY, type BatchLog,
 } from "@/lib/batchUpload";
 import { collectedUploadGuard, asksSomethingElse, asksToReplace } from "@/lib/uploadGuard";
 import { outstandingNudge } from "@/lib/outstandingDocument";
@@ -76,7 +81,7 @@ import { fillCatalogueTwins } from "@/lib/documentTwinsFill";
 import { slotsForJourney } from "@/lib/journeySlots";
 import { docKeyGuard } from "@/lib/docKeyGuard";
 import { epglDocumentLabels } from "@/lib/epglDocumentLabel";
-import { NAME_CONFLICT_DOC_KEY, withPartnerTypes } from "@/lib/docIdentity";
+import { NAME_CONFLICT_DOC_KEY, withPartnerTypes, partnerIndexByName, formatGulfDate } from "@/lib/docIdentity";
 import { findBlocked, type BlockedMatch } from "@/lib/blocklist";
 import { promisesMapWithout, locateBlock, addressAlreadyKnown, mapOfferGuard, linkGuard, arabicLinks } from "@/lib/locateGuard";
 import { messageLocale, historyLocale, askedLanguage } from "@/lib/replyLocale";
@@ -1827,6 +1832,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     // rememberEpglApplicationId below, so a create earlier in the SAME turn
     // counts. Read by the guard against a second create (lib/integrations).
     epglApplicationId: agent.definition.tenantSlug === "epgl" ? () => epglApplication.id || null : undefined,
+    epglCaseData: agent.definition.tenantSlug === "epgl" ? () => liveState.data as Record<string, unknown> : undefined,
     rememberEpglApplicationId:
       agent.definition.tenantSlug === "epgl"
         ? async (applicationId: string) => {
@@ -2489,6 +2495,31 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "epgl_fresh_application", payload: before });
     }
     /**
+     * FB-2387: the permit offered before the licence is paid. The answer is
+     * recorded here; "Start my permit application", after the licence is paid,
+     * turns this case into the permit's — company, people and identity
+     * documents carried over (lib/epgl20Journey, permitCarryOver).
+     */
+    let permitStarted: string | null = null;
+    if (!isDocumentUploaded && !isPaymentSettled) {
+      const ans = permitOfferAnswer(body.userMessage);
+      if (ans && !data[PERMIT_OFFER_KEY]) {
+        session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, [PERMIT_OFFER_KEY]: ans } }));
+        liveState = session.state;
+        data = session.state.data as Record<string, unknown>;
+      }
+      if (startsPermit(body.userMessage) && data[PERMIT_OFFER_KEY] === "yes" && !data[PERMIT_STARTED_KEY] && session.state.payment.status === "paid") {
+        const before = { applicationId: data.application_id ?? null, product: data.product_code ?? null };
+        session.state = await mutateCase(session.caseId, (st: CaseState) => permitCarryOver(st));
+        liveState = session.state;
+        data = session.state.data as Record<string, unknown>;
+        hasProduct = false;
+        epglApplication.id = "";
+        permitStarted = String(data[CEP_APPLIED_WITH_KEY] ?? "");
+        await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "epgl_permit_carried_over", payload: before });
+      }
+    }
+    /**
      * The tap on a licence card IS the choice. Recorded now, before the reply,
      * so this very turn offers the two ways of uploading — waiting for the model
      * to record it meant the offer's turn had already passed (staging, 6 Nov).
@@ -2508,7 +2539,15 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       // The product's own answers — the 30 kg ceiling — filled while empty, so
       // they are never asked (lib/productCards productDefaults, BUG-180/182).
       const code = typeof data.product_code === "string" ? data.product_code : "";
-      const defaults = code ? productDefaults(code, data) : {};
+      const derived = code ? productDerived(code) : null;
+      const defaults = {
+        // The product's family and SME flag, whoever recorded the product —
+        // the optional-document rules read them (FB-2380).
+        ...(derived && (data.product_family !== derived.product_family || data.product_is_sme !== derived.product_is_sme) ? derived : {}),
+        ...(code ? productDefaults(code, data, !isDocumentUploaded && !isPaymentSettled ? body.userMessage : undefined) : {}),
+        // The owner's ID numbers from the partner who is the owner (FB-2384/2385).
+        ...(code ? ownerFromPartner(data, partnerIndexByName) : {}),
+      };
       if (Object.keys(defaults).length) {
         session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, ...defaults } }));
         liveState = session.state;
@@ -2575,8 +2614,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         session.state.journeyKey === "new_license" ||
         (!session.state.journeyKey && (isPulse || /\b(apply|application|new licen[cs]e|postal activity licen[cs]e)\b/i.test(body.userMessage ?? "") || /تقديم|طلب رخصة/.test(body.userMessage ?? "")));
       if (freshStart) directive += freshApplicationDirective();
+      if (permitStarted) directive += permitStartDirective(permitStarted);
       if (!hasProduct) {
-        if (applying || freshStart) directive += productFirstDirective();
+        if (applying || freshStart || permitStarted) directive += productFirstDirective();
         // Every turn before the product: the question's wording, the lookup
         // that found nothing, and the sign-in answer (BUG-185/186/190).
         directive += openingDirective(!!session.authenticated, loc);
@@ -2597,13 +2637,65 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         }
         if (cep?.directive) directive += cep.directive;
       }
-      if (hasProduct && !data[UPLOAD_MODE_KEY] && !cepHolderStep(String(data.product_code), data, undefined, loc)?.blocking) {
+      /**
+       * THE CEP LICENCE THEY HOLD, LOOKED UP (FB-2388, 24 November).
+       *
+       * "Yes, I hold a CEP licence", a number — and then the trade licence,
+       * every partner's passport and Emirates ID and the BOD, as if the company
+       * were new. EPGL's register holds the licence and the company it was
+       * issued to. Found and active: the company's facts come from there and
+       * its documents are optional (cep_holder_verified). Not found, or not
+       * active: the number is asked for again (cepNumberRecheck). The register
+       * unreachable: carry on exactly as before, unverified.
+       */
+      const checkHolder = async (): Promise<{ directive: string; refused: boolean }> => {
+        const code = String(data.product_code ?? "");
+        if (!requiresCepLicence(code) || data[EPGL_HOLDS_CEP_KEY] !== true) return { directive: "", refused: false };
+        const num = licenceNumberOf(data[EPGL_CEP_NUMBER_KEY]);
+        if (!num || data[HOLDER_CHECKED_KEY] === num) return { directive: "", refused: false };
+        const env = agent.definition.activeEnvironment ?? "production";
+        let h: Awaited<ReturnType<typeof licenceHolder>>;
+        try {
+          h = await licenceHolder(agent.id, env, num);
+        } catch (e) {
+          await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "epgl_cep_holder_lookup_failed", payload: { number: num, error: String((e as Error)?.message ?? e).slice(0, 200) } });
+          return { directive: "", refused: false };
+        }
+        const set: Record<string, unknown> = { [HOLDER_CHECKED_KEY]: num };
+        let line = "";
+        if (h?.active) {
+          Object.assign(set, holderCaseValues(h, data), { [CEP_REFUSED_KEY]: false });
+          line =
+            `\nTHIS TURN: CEP licence ${num} is in EPGL's register, ACTIVE${h.expiry ? ` until ${formatGulfDate(new Date(`${h.expiry}T00:00:00Z`))}` : ""}, issued to ` +
+            `${h.companyName ?? "their company"}${h.tradeLicenceNumber ? ` (trade licence ${h.tradeLicenceNumber})` : ""}. Say so in one short line and ` +
+            "carry on with the permit. EPGL already hold this company's details and documents: do NOT ask for its trade licence, MOA, the " +
+            "partners' passports or Emirates IDs, or the Beneficial Ownership Declaration — they are optional here — and ask only for what " +
+            "this permit itself needs (its sites and its own documents). Never ask them to confirm the company details read from the register.";
+        } else {
+          set[CEP_REFUSED_KEY] = true;
+          set[HOLDER_VERIFIED_KEY] = false;
+        }
+        session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, ...set } }));
+        liveState = session.state;
+        data = session.state.data as Record<string, unknown>;
+        await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "epgl_cep_holder_lookup", payload: { number: num, found: !!h, status: h?.status ?? null, accountId: h?.accountId ?? null } });
+        if (!h?.active) {
+          const again = cepNumberRecheck(code, data, undefined, loc);
+          line = (h ? `\nCEP licence ${num} is in EPGL's register but its status is ${h.status ?? "not active"}, not Active.` : "") + (again?.directive ?? "");
+        }
+        return { directive: line, refused: !h?.active };
+      };
+      {
+        const held = await checkHolder();
+        directive += held.directive;
+      }
+      if (hasProduct && !data[UPLOAD_MODE_KEY] && !cepHolderStep(String(data.product_code), data, undefined, loc)?.blocking && data[CEP_REFUSED_KEY] !== true) {
         const mode = uploadModeFrom(body.userMessage);
         const uploadedSoFar = session.state.documents.filter((d) => d.status === "uploaded" || d.status === "accepted").length;
         if (mode) {
           session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, [UPLOAD_MODE_KEY]: mode } }));
           liveState = session.state;
-          if (mode === "batch") directive += batchStartDirective(missingDocuments(agent.definition, session.state, loc), loc);
+          if (mode === "batch") directive += batchStartDirective(missingDocuments(agent.definition, session.state, loc), loc, optionalDocuments(agent.definition, session.state, loc));
         } else if (uploadedSoFar <= 1) {
           // Only at the start: a conversation already collecting documents
           // one by one is not interrupted to be offered the other way.
@@ -2617,7 +2709,11 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           liveState = session.state;
           data = session.state.data as Record<string, unknown>;
         }
-        if (recheck?.directive) directive += recheck.directive;
+        // A corrected number is looked up in the same turn; if the register
+        // refuses it too, that answer replaces "recorded, carry on".
+        const held = await checkHolder();
+        if (held.refused) directive += held.directive;
+        else directive += (recheck?.directive ?? "") + held.directive;
       }
       // Before the product: from the first applying turn. After it, below — on
       // every turn, the upload and payment turns included.
@@ -2639,7 +2735,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         epgl20ConductDirective(code, loc) +
         // What the chosen product needs before the summary: its sites, its
         // multi-choice questions, the documents still missing (BUG-192..199).
-        (code ? productRulesDirective(code, missingDocuments(agent.definition, session.state, loc).map((m) => m.label), data) : "");
+        (code ? productRulesDirective(code, missingDocuments(agent.definition, session.state, loc).map((m) => m.label), data, optionalDocuments(agent.definition, session.state, loc).map((m) => m.label)) : "") +
+        permitOfferDirective(data, session.state.payment.status === "paid", loc);
       customerContext = `${customerContext ?? ""}${conduct}`.trim();
       if (isPulse) pulseDirective += conduct;
     }
@@ -2661,7 +2758,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
   const effectiveMessage = isPulse
     ? pulseDirective
     : isPaymentSettled
-      ? paymentSettledDirective(agent.definition, session.state.journeyKey, session.state)
+      ? paymentSettledDirective(agent.definition, session.state.journeyKey, session.state) +
+        (offersBatch(agent.definition, session.state.journeyKey) ? permitAfterPaymentDirective(session.state.data as Record<string, unknown>, body.locale === "ar" ? "ar" : "en") : "")
       : isDocumentUploaded
         ? batchReport ?? uploadedDirective(session.state, agent.definition, body.locale)
         : // A bare box tap after "which box?" is the Renew pill (lib/renewPill); the transcript keeps what was typed.
@@ -4371,6 +4469,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               return [d.key, [...names].filter((n) => n.length >= 3)] as const;
             })
         );
+        const awaitingExpiryKeys = new Set(documentsAwaitingExpiry(agent.definition, liveState));
         const uploadGuard = collectedUploadGuard(
           (key) => {
             const d = liveState.documents.find((x) => x.key === key);
@@ -4391,6 +4490,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
              * left hanging costs nothing.
              */
             if (liveState.data[NAME_CONFLICT_DOC_KEY] === key) return null;
+            /**
+             * NOR IS ONE WHOSE DATE COULD NOT BE READ, where dates come only off
+             * the file (FB-2382): asking for a readable copy IS the next step,
+             * so the control must render, with its Replace button.
+             */
+            if (agent.definition.documentDatesFromFileOnly && awaitingExpiryKeys.has(key)) return null;
             return { label: docLabels.get(key) ?? key, fileName: d.fileName ?? null };
           },
           (key) => {
@@ -5050,6 +5155,26 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               action: "outstanding_document_asked",
               payload: { key: missingDoc!.key },
             }).catch(() => {});
+          } else if (
+            offersBatch(agent.definition, finalState.journeyKey) &&
+            !beforeProductChosen(finalState) &&
+            !/```/.test(finalText) &&
+            !/\?\s*$/.test(finalText.trim())
+          ) {
+            /**
+             * NOTHING LEFT TO PRESS (FB-2385, 18 November): "Please upload the
+             * Emirates ID … Already uploaded … Nothing to do here." and the
+             * application sat there until the tester typed "next". No document
+             * is missing, so there is no upload to offer instead — but there is
+             * always a next step, and one tap reaches it.
+             */
+            const ar = body.locale === "ar";
+            const cont =
+              (ar ? "\n\nهذا المستند موجود لدينا بالفعل، فلا حاجة لرفعه مرة أخرى." : "\n\nThat one is already on file, so there is nothing to upload.") +
+              `\n\n\`\`\`buttons\n- ${ar ? "متابعة الطلب" : "Continue with my application"}\n\`\`\``;
+            send({ type: "text", delta: cont });
+            finalText += cont;
+            await audit({ ...a, actor: "system", action: "stalled_reply_continued", payload: {} }).catch(() => {});
           }
         }
 

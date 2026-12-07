@@ -1466,6 +1466,8 @@ export async function buildApiTools(
      * for status lookups — which on this agent go to the OTHER org.
      */
     epglApplicationId?: () => string | null;
+    /** The case's collected values, read at the moment of the call (the region match, FB-2386). */
+    epglCaseData?: () => Record<string, unknown>;
     /**
      * What EPGL said about each document the create call carried.
      *
@@ -3124,6 +3126,27 @@ export async function buildApiTools(
         };
       }
 
+      /**
+       * THE REGION IS THEIRS TO NAME (FB-2386, 18 November).
+       *
+       * EPG_Region__c is a restricted picklist dependent on the emirate, and the
+       * create runs allOrNone: "Deira" rolled back the whole application three
+       * times while the applicant was asked again and again where their office
+       * was. Matched to their list here — the region given, else one their
+       * address names — and refused BEFORE sending, with the list, when neither
+       * fits. See lib/epglRegister.
+       */
+      if (createsApplication(input)) {
+        // Dynamic: lib/epglRegister reaches back into this module through epgl20Payment.
+        const { withEpglRegion } = await import("./epglRegister");
+        const fixed = await withEpglRegion(input, agentId, activeEnv, opts.epglCaseData?.() ?? {});
+        if (fixed.refusal) return { result: fixed.refusal, isError: true };
+        if (fixed.changed.length) {
+          input = fixed.input ?? input;
+          console.warn(`[epgl-2.0] region/emirate matched to EPGL's list: ${fixed.changed.join("; ")}`);
+        }
+      }
+
       if (opts.epglDocuments) {
         const caseFiles = await opts.epglDocuments().catch(() => [] as EpglCaseFile[]);
         const dated = withDatedDocuments(input, caseFiles);
@@ -3238,8 +3261,8 @@ export async function buildApiTools(
             `${documentNote ? `${documentNote} ` : ""}` +
             `THESE DOCUMENTS DID NOT GO TO EMIRATES POST: ${undated.map((f) => f.key).join(", ")}. ` +
             `The file is here, but Emirates Post refuse this kind of document without the expiry date printed on it, and that date could not be read from the file. ` +
-            `Tell the customer plainly that this document still has to be sent and you need one thing for it — the date it is valid until — then ask for that date ` +
-            `and record it with record_document_expiry. Do NOT say the document is uploaded, filed, received or complete, and do NOT ask them to upload it again: it is here.`;
+            `Tell the customer plainly that this document still has to be sent and needs one thing — its validity date — and get it the way the case instructions say ` +
+            `(where dates come only from the document, a complete legible copy; otherwise the date, recorded with record_document_expiry). Do NOT say the document is uploaded, filed, received or complete.`;
         }
       }
     }

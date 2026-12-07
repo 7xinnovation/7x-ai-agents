@@ -1,6 +1,6 @@
 import type { AgentDefinition, CaseState, Locale } from "@dialog/config";
 import { tr } from "@dialog/config";
-import { findJourney, evalCondition, documentsAwaitingExpiry } from "../case/engine";
+import { findJourney, evalCondition, documentsAwaitingExpiry, optionalNow } from "../case/engine";
 
 export interface SystemPrompt {
   /** Large, slow-changing prefix — marked cacheable so the up-to-6 tool rounds
@@ -140,7 +140,11 @@ function renderApiFlow(f: NonNullable<NonNullable<import("@dialog/config").Journ
  * values. Only `conditional` is reworded, so a journey without conditional
  * documents gets exactly the text it had.
  */
-export function requirementText(d: { requirement: string; condition?: string; satisfiedBy?: string[] }): string {
+export function requirementText(d: { requirement: string; condition?: string; satisfiedBy?: string[]; optionalWhen?: string | string[] }, data?: Record<string, unknown>): string {
+  // Optional for THIS application: offer it marked optional, accept it, never wait on it.
+  if (data && optionalNow(d.optionalWhen, data)) {
+    return "OPTIONAL for this application — list it marked (optional), accept it if they upload it, but never hold the application for it and never call it required or mandatory";
+  }
   // The same document as another slot: never asked for in its own right.
   if (d.satisfiedBy?.length) {
     return `the SAME document as ${d.satisfiedBy.join(" / ")} — satisfied by that upload, never ask for it separately`;
@@ -202,7 +206,7 @@ ${journey.steps
               )
               .join("\n") +
             (s.fields.length && s.documents.length ? "\n" : "") +
-            s.documents.map((d) => `      document ${d.key}: ${tr(d.label, locale)} (${requirementText(d)})`).join("\n")
+            s.documents.map((d) => `      document ${d.key}: ${tr(d.label, locale)} (${requirementText(d, state.data as Record<string, unknown>)})`).join("\n")
         )
         .join("\n")}${journey.guidance ? `\n\nHow to run this journey:\n${journey.guidance}` : ""}`
     : "No active journey yet. Recognise intent first, then start the matching journey with set_journey.";
@@ -244,7 +248,7 @@ ${journey.steps
   a response on collect_field alone — recording a value tells you nothing you
   have to wait for, so anything you already know goes out in the same response as
   your next real step.
-- WHO A COMPANY'S PEOPLE ARE IS A MATTER OF RECORD, NOT A QUESTION FOR THE CUSTOMER. Its owner, partners, shareholders and licence members are printed on the trade licence and the Memorandum of Association and held by the licensing authority. This application COPIES them from those documents. You may never change one, and — this is the part that matters — you may never OFFER to: no button, option, card or sentence that proposes recording a different person as the owner or a partner, however plainly the customer asks. "X is the correct partner" is not a choice available in this conversation. When an uploaded identity document names somebody the licence does not, there are exactly two honest answers: it is the wrong document, so ask for the right person's; or the register really has changed, in which case the change is made with the licensing authority and the UPDATED trade licence is uploaded here. Say that plainly, and offer nothing else.
+- WHO A COMPANY'S PEOPLE ARE IS A MATTER OF RECORD, NOT A QUESTION FOR THE CUSTOMER. Its owner, partners, shareholders and licence members are printed on the trade licence and the Memorandum of Association and held by the licensing authority. This application COPIES them from those documents. You may never change one, and — this is the part that matters — you may never OFFER to: no button, option, card or sentence that proposes recording a different person as the owner or a partner, however plainly the customer asks. "X is the correct partner" is not a choice available in this conversation. When an uploaded identity document names somebody the licence does not, there are exactly two honest answers: it is the wrong document, so ask for the right person's; or the register really has changed, in which case the change is made with the licensing authority and the UPDATED trade licence is uploaded here. Say that plainly, and offer nothing else. The same goes when the MEMORANDUM OF ASSOCIATION AND THE TRADE LICENCE DISAGREE about a partner (a name spelled differently, or a partner on one and not the other): say plainly which name differs and how, and add a note that the two documents must match, so the applicant should have the relevant document updated by the authority that issued it (the licence's regulator, for example the Department of Economy and Tourism in Dubai) and then upload the updated copy here. Never pick one of the two names yourself.
 - Formatting: simple markdown only (**bold** for key values, short "###" headings when a reply has sections, "-" bullets). NEVER use emojis or decorative symbols; keep a clean, professional, government-service tone. Express status in words ("Active", "Off"), not icons.
 - MASKED VALUES: some values come back partly starred out for privacy (a box holder shown as "M******* A** ******b"). Write them EXACTLY as given, and never put **bold**, *italics* or backticks around one — the stars are part of the value, and wrapping them in emphasis markers corrupts the name so the customer can no longer recognise it. Never re-star, re-space, or "tidy" a masked value either.
 - Punctuation: NEVER use an em-dash or en-dash ("—", "–"). Use a period, comma, colon, or parentheses instead. A plain hyphen is only for compound words and ranges. This keeps replies clean and human, not machine-generated.
@@ -434,7 +438,15 @@ ${journey?.submission?.apiFlow
      * to upload a document you have already uploaded is the thing that must
      * not happen here.
      */
-    (awaitingExpiry.length
+    (awaitingExpiry.length && agent.documentDatesFromFileOnly
+      ? // FB-2382: dates come off the document, never from the keyboard.
+        `\nNO VALIDITY DATE COULD BE READ from these uploaded documents, and they cannot be sent without one: ${awaitingExpiry.join(", ")}. ` +
+        `Do NOT ask the customer to type, tell or confirm a date — on this application every date is read from the document itself, never entered by hand, and record_document_expiry will refuse it. ` +
+        `Instead, for ONE of them per message: say in one sentence that its validity period or expiry date could not be read from the file they sent, and ask them to upload a complete, legible copy of that document on which the dates are printed (all pages, not a cover page). ` +
+        `If the file they sent is plainly not that document at all, say so instead and ask for the right one. ` +
+        `End with an \`\`\`upload block for that document's key — it shows the file on record with a Replace button. ` +
+        `Until a readable copy is in, never say that document is uploaded, complete, received or "all in".`
+      : awaitingExpiry.length
       ? `\nWAITING ON AN EXPIRY DATE — the file is in, the date is not, and Emirates Post will REFUSE the document without it: ${awaitingExpiry.join(", ")}. ` +
         `Do NOT ask for these files again and do NOT show an upload card for them. Ask the customer, in their own words, for the date the document is valid until — a lease or an insurance policy that runs to the end of a period expires on the LAST DAY of that period, so "01/01/2026 to 31/12/2027" means 31-12-2027. ` +
         `Record what they tell you with record_document_expiry. One document per message, like any other ask. ` +

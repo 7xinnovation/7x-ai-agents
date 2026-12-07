@@ -66,7 +66,7 @@ check("CEP30 with no weight: 30 is filled", productDefaults("CEP30-UAE-SME-INTL"
 check("a weight already recorded is kept", Object.keys(productDefaults("CEP30-GEN-DOM", { declared_max_shipment_weight_kg: 45 })).length === 0);
 check("not for a non-CEP product", Object.keys(productDefaults("FOODMED", {})).length === 0);
 const route = readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
-check("the chat route fills the defaults", /productDefaults\(code, data\)/.test(route));
+check("the chat route fills the defaults", /productDefaults\(code, data[,)]/.test(route));
 
 console.log("BUG-181 / 182 / 183: how it asks");
 const dir = epgl20ConductDirective("CEP30-UAE-SME-INTL", "en");

@@ -204,6 +204,16 @@ export const AgentDefinition = z.object({
   // live in the right-side panel. Feedback: keep the upload in the chat.
   documentsInChat: z.boolean().default(false),
   /**
+   * A document's validity date comes off the document, never from the keyboard
+   * (EPGL 2.0, FB-2382, 24 November 2026: "Manual data input during application
+   * should not be permitted" — the applicant had been asked to type a lease
+   * expiry). When true, a date that could not be read is answered by asking for
+   * a complete, legible copy of the document, and record_document_expiry
+   * refuses a typed date. Off by default: every other agent keeps the typed
+   * fallback it has today.
+   */
+  documentDatesFromFileOnly: z.boolean().optional(),
+  /**
    * Where the submission-readiness bar and its checklist live.
    *
    * "panel" is how it has always been: in the right-hand case panel, beside the

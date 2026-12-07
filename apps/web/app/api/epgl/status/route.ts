@@ -92,8 +92,11 @@ async function caseFor(applicationId: string) {
     .select({ caseId: cases.id, conversationId: cases.conversationId, agentId: cases.agentId, state: cases.state })
     .from(cases)
     .where(
+      // __cep_applied_with: a licence application whose case went on to a
+      // permit (FB-2387, lib/epgl20Journey permitCarryOver) keeps receiving its pushes.
       sql`${cases.state} -> 'data' ->> 'application_id' = ${applicationId}
-       or ${cases.state} -> 'data' ->> 'applicationId' = ${applicationId}`
+       or ${cases.state} -> 'data' ->> 'applicationId' = ${applicationId}
+       or ${cases.state} -> 'data' ->> '__cep_applied_with' = ${applicationId}`
     )
     .orderBy(desc(cases.updatedAt))
     .limit(1);
