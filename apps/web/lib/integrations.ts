@@ -1473,6 +1473,8 @@ export async function buildApiTools(
      * journey's mandatory slots whose conditions hold (FB-2499).
      */
     epglMissingDocuments?: () => { key: string; label: string }[];
+    /** A reason to hold a 1.x submission this turn (the company choice not yet answered), or null. */
+    epglHoldSubmit?: () => string | null;
     /**
      * What EPGL said about each document the create call carried.
      *
@@ -3341,6 +3343,9 @@ export async function buildApiTools(
         input = latin.input ?? input;
         console.warn(`[epgl] English text in Arabic name fields left out: ${latin.dropped.join(", ")}`);
       }
+
+      const hold = opts.epglHoldSubmit?.();
+      if (hold) return { result: hold, isError: true };
 
       const creating = epglLicenceItemCreates(input);
 

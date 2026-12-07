@@ -47,6 +47,34 @@ export function offersBatch(def: AgentDefinition, journeyKey: string | null | un
   return !!j?.steps.some((s) => s.fields.some((f) => f.key === "product_code"));
 }
 
+/**
+ * EPGL 1.0 too (7 December 2026, Emre: "an option where we added it on epgl
+ * 2.0 … lets also have that for this too"). Both of its journeys, new licence
+ * and renewal; the classifier, the slot placing and the report are the same.
+ * 1.0 has no product menu, so the choice is offered when the application
+ * starts instead of when a licence is tapped.
+ */
+export function offersBatch1x(def: AgentDefinition, journeyKey: string | null | undefined): boolean {
+  if (def.tenantSlug !== "epgl") return false;
+  const j = def.journeys.find((x) => x.key === "new_license");
+  if (j?.steps.some((s) => s.fields.some((f) => f.key === "product_code"))) return false; // that is 2.0
+  return journeyKey === "new_license" || journeyKey === "renewal";
+}
+
+/** Which 1.0 journey a message starts, when the case has none yet. */
+export function journeyFromMessage1x(message: string | undefined): "new_license" | "renewal" | null {
+  const m = String(message ?? "");
+  if (/\brenew(al)?\b|تجديد/i.test(m)) return "renewal";
+  if (/\bnew (postal (activity )?)?licen[cs]e\b|\bapply\b|رخصة جديدة/i.test(m)) return "new_license";
+  return null;
+}
+
+/** 1.0's list before the partners are known: every partner's identity documents, said once. */
+export const PARTNER_DOCS_HINT = {
+  en: "a passport copy and an Emirates ID for each partner named on the trade licence",
+  ar: "نسخة جواز السفر والهوية الإماراتية لكل شريك مذكور في الرخصة التجارية",
+} as const;
+
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z؀-ۿ]+/g, " ").trim();
 
 /** The customer's tap (or their own words for it), or null. */
@@ -267,11 +295,11 @@ export function epgl20ConductDirective(productCode: string | null, locale: "en" 
 }
 
 /** Licence chosen, no way chosen yet: offer the two. */
-export function modeChoiceDirective(locale: "en" | "ar"): string {
+export function modeChoiceDirective(locale: "en" | "ar", lead = "the licence is chosen."): string {
   const b = MODE_LABELS.batch[locale];
   const m = MODE_LABELS.manual[locale];
   return (
-    "\nTHIS TURN: the licence is chosen. Before asking for ANY document, ask how they would like to provide their documents, in one or two " +
+    `\nTHIS TURN: ${lead} Before asking for ANY document, ask how they would like to provide their documents, in one or two ` +
     `sentences, and end with exactly these two buttons:\n\`\`\`buttons\n- ${b}\n- ${m}\n\`\`\`\n` +
     `"${b}" means they select every file they have in one go and you sort them; "${m}" means you ask for each document in turn. ` +
     "Do not ask for a document or show an ```upload block in this reply."
@@ -279,10 +307,11 @@ export function modeChoiceDirective(locale: "en" | "ar"): string {
 }
 
 /** They chose the batch: the list, and one control. */
-export function batchStartDirective(missing: { label: string }[], locale: "en" | "ar", optional: { label: string }[] = []): string {
+export function batchStartDirective(missing: { label: string }[], locale: "en" | "ar", optional: { label: string }[] = [], also: string[] = []): string {
+  const need = [...missing.map((d) => d.label), ...also];
   return (
     "\nTHIS TURN: they chose to upload all their documents at once. List the documents this application needs as a short bulleted list — " +
-    `exactly these, in this order: ${missing.map((d) => d.label).join("; ") || "(none outstanding)"}` +
+    `exactly these, in this order: ${need.join("; ") || "(none outstanding)"}` +
     (optional.length ? `, then, marked "(optional)", ${optional.map((d) => d.label).join("; ")}` : "") +
     `. Tell them to select all of them together ` +
     `(PDF or photos), and that you will sort each file into place and tell them if anything is missing. End with exactly this block and no other upload block:\n${BATCH_BLOCK}\n` +

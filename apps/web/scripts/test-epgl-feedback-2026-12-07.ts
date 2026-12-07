@@ -13,6 +13,8 @@ import { withoutColumn } from "../lib/epglRead";
 import { epglLicenceItemCreates, withLicenceRegion, withoutLatinArabicNames } from "../lib/epglFields";
 import { matchRegion } from "../lib/epglRegister";
 import { EPGL_REGIONS_SNAPSHOT } from "../lib/epglRegionsSnapshot";
+import { offersBatch, offersBatch1x, journeyFromMessage1x, modeChoiceDirective, batchStartDirective, PARTNER_DOCS_HINT, MODE_LABELS } from "../lib/batchUpload";
+import type { AgentDefinition } from "@dialog/config";
 
 let pass = 0, fail = 0;
 const check = (l: string, ok: boolean, extra?: unknown) => { console.log(ok ? `PASS ${l}` : `FAIL ${l}`, ok ? "" : extra ?? ""); ok ? pass++ : fail++; };
@@ -63,6 +65,23 @@ const latin = withoutLatinArabicNames(create);
 check("the Latin-only Arabic name is dropped", latin.dropped.includes("EPG_Company_Name_Arabic__c"));
 const kept = withoutLatinArabicNames({ body: { compositeRequest: [{ url: "/services/data/v66.0/sobjects/Account", body: { EPG_Company_Name_Arabic__c: "ايكونوميك ادفانتيج" } }] } });
 check("a real Arabic name stays", kept.dropped.length === 0);
+
+// ---- 6. "Upload all at once" on 1.0 -------------------------------------------
+const oneX = { tenantSlug: "epgl", journeys: [{ key: "new_license", steps: [{ fields: [{ key: "partner_count" }], documents: [] }] }, { key: "renewal", steps: [] }] } as unknown as AgentDefinition;
+const twoX = { tenantSlug: "epgl", journeys: [{ key: "new_license", steps: [{ fields: [{ key: "product_code" }], documents: [] }] }] } as unknown as AgentDefinition;
+check("1.0 new licence offers it", offersBatch1x(oneX, "new_license"));
+check("1.0 renewal offers it", offersBatch1x(oneX, "renewal"));
+check("not before a journey", !offersBatch1x(oneX, null));
+check("2.0 keeps its own path", !offersBatch1x(twoX, "new_license") && offersBatch(twoX, "new_license"));
+check("1.0 is not taken by the 2.0 path", !offersBatch(oneX, "new_license"));
+check("NXN never", !offersBatch1x({ ...oneX, tenantSlug: "nxn" } as AgentDefinition, "renewal"));
+check("'Renew Postal Activity License' → renewal", journeyFromMessage1x("Renew Postal Activity License") === "renewal");
+check("'New Postal Activity License' → new licence", journeyFromMessage1x("New Postal Activity License") === "new_license");
+check("'hello' → nothing", journeyFromMessage1x("hello") === null);
+const choice = modeChoiceDirective("en", "the application has started.");
+check("the choice ends with the two buttons", choice.includes(`- ${MODE_LABELS.batch.en}\n- ${MODE_LABELS.manual.en}`) && choice.includes("the application has started."));
+const start = batchStartDirective([{ label: "Trade licence" }], "en", [], [PARTNER_DOCS_HINT.en]);
+check("the list names the partners' documents before they are known", start.includes(PARTNER_DOCS_HINT.en) && start.includes("key: batch"));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

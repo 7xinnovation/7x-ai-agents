@@ -72,7 +72,7 @@ import { licenceHolder, licenceNumberOf, holderCaseValues, HOLDER_VERIFIED_KEY }
 const HOLDER_CHECKED_KEY = "__cep_holder_checked";
 import { noUploadBeforeProductGuard, productOptions, productFromMessage, productDerived, productDefaults, chainGuards } from "@/lib/productCards";
 import {
-  offersBatch, uploadModeFrom, productFirstDirective, modeChoiceDirective, epgl20ConductDirective, batchStartDirective, batchReportDirective,
+  offersBatch, offersBatch1x, journeyFromMessage1x, PARTNER_DOCS_HINT, uploadModeFrom, productFirstDirective, modeChoiceDirective, epgl20ConductDirective, batchStartDirective, batchReportDirective,
   missingDocuments, optionalDocuments, BATCH_LOG_KEY, UPLOAD_MODE_KEY, type BatchLog,
 } from "@/lib/batchUpload";
 import { collectedUploadGuard, asksSomethingElse, asksToReplace } from "@/lib/uploadGuard";
@@ -104,6 +104,11 @@ import { log } from "@/lib/logger";
 import { withTurnstileToken, hasTurnstileToken } from "@/lib/turnstile";
 import type { EpglCaseFile } from "@/lib/epglComposite";
 import { isEpglCompositeTool, documentCompositeBody, documentOutcomes, sendableDocumentKeys, inBatches, holderOf, type EpglDocumentSlot } from "@/lib/epglComposite";
+
+/** Set while the customer is being asked which of several companies is theirs; cleared by their reply. */
+const COMPANY_CHOICE_PENDING = "__company_choice_pending";
+/** The trade licence number that choice was asked for, so a re-lookup does not ask again. */
+const COMPANY_CHOICE_ASKED = "__company_choice_asked";
 
 export const runtime = "nodejs";
 // Multi-tool turns (e.g. a renewal: details + pricing + payment) can run well past
@@ -1833,6 +1838,14 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     // counts. Read by the guard against a second create (lib/integrations).
     epglApplicationId: agent.definition.tenantSlug === "epgl" ? () => epglApplication.id || null : undefined,
     epglCaseData: agent.definition.tenantSlug === "epgl" ? () => liveState.data as Record<string, unknown> : undefined,
+    epglHoldSubmit:
+      agent.definition.tenantSlug === "epgl"
+        ? () =>
+            (liveState.data as Record<string, unknown>)[COMPANY_CHOICE_PENDING]
+              ? "NOT SUBMITTED — NOTHING WAS SENT, and nothing is wrong. More than one company is registered under this trade licence and the customer has not yet said which is theirs. " +
+                "Ask them now, with the company names as buttons, and submit on a later turn once they have answered. Do NOT submit in the same reply as the question."
+              : null
+        : undefined,
     epglMissingDocuments:
       agent.definition.tenantSlug === "epgl"
         ? () => missingDocuments(agent.definition, liveState, body.locale === "ar" ? "ar" : "en")
@@ -2149,6 +2162,19 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
   }
   const isPaymentSettled = Boolean(body.paymentSettled) && !isPulse;
   const isDocumentUploaded = Boolean(body.documentUploaded) && !isPulse && !isPaymentSettled;
+
+  /**
+   * WHICH COMPANY, ANSWERED (7 December 2026). A choice between several
+   * companies on one trade licence, once asked, holds the submission until the
+   * customer's next message — this one, when they typed or tapped something.
+   */
+  if (!isPulse && !isPaymentSettled && !isDocumentUploaded && (session.state.data as Record<string, unknown>)[COMPANY_CHOICE_PENDING]) {
+    session.state = await mutateCase(session.caseId, (st: CaseState) => {
+      const { [COMPANY_CHOICE_PENDING]: _answered, ...rest } = st.data as Record<string, unknown>;
+      return { ...st, data: rest };
+    });
+    liveState = session.state;
+  }
 
   /**
    * THE P.O. BOX HALL LIMITATIONS ARE A CHECKBOX, NOT A PARAGRAPH (2026-09-28).
@@ -2743,6 +2769,64 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         permitOfferDirective(data, session.state.payment.status === "paid", loc);
       customerContext = `${customerContext ?? ""}${conduct}`.trim();
       if (isPulse) pulseDirective += conduct;
+    }
+  } else if (agent.definition.tenantSlug === "epgl" && !isPaymentSettled) {
+    /**
+     * EPGL 1.0: "UPLOAD ALL AT ONCE" TOO (7 December 2026). The same choice,
+     * classifier and report as 2.0, offered when the application starts — 1.0
+     * has no licence menu to hang it on. Signed in only: both journeys need
+     * it, and the sign-in comes first.
+     */
+    const loc = body.locale === "ar" ? "ar" : "en";
+    const jk = session.state.journeyKey ?? (!isDocumentUploaded ? journeyFromMessage1x(body.userMessage) : null);
+    if (offersBatch1x(agent.definition, jk)) {
+      const asCase = { ...session.state, journeyKey: jk } as CaseState;
+      const data = session.state.data as Record<string, unknown>;
+      const log = data[BATCH_LOG_KEY] as BatchLog | undefined;
+      if (isDocumentUploaded && log && (log.placed.length || log.unplaced.length)) {
+        session.state = await mutateCase(session.caseId, (st: CaseState) => {
+          const { [BATCH_LOG_KEY]: _done, ...rest } = st.data as Record<string, unknown>;
+          return { ...st, data: rest };
+        });
+        liveState = session.state;
+        const labelOf = (k: string) => {
+          for (const j of agent.definition.journeys) for (const st of j.steps) for (const d of st.documents) if (d.key === k) return tr(d.label, loc);
+          return k;
+        };
+        const refused = new Set(session.state.documents.filter((d) => d.status === "rejected").map((d) => d.key));
+        batchReport = batchReportDirective(
+          {
+            placed: log.placed.filter((p) => !refused.has(p.key)),
+            unplaced: [...log.unplaced, ...log.placed.filter((p) => refused.has(p.key)).map((p) => ({ file: `${p.file} (refused by a check)` }))],
+          },
+          missingDocuments(agent.definition, session.state, loc),
+          labelOf
+        );
+        await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "batch_upload_reported", payload: { placed: log.placed, unplaced: log.unplaced } });
+      } else if (!isDocumentUploaded && session.authenticated && !data[UPLOAD_MODE_KEY]) {
+        let directive = "";
+        const mode = uploadModeFrom(body.userMessage);
+        const uploadedSoFar = session.state.documents.filter((d) => d.status === "uploaded" || d.status === "accepted").length;
+        if (mode) {
+          session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, journeyKey: st.journeyKey || jk, data: { ...st.data, [UPLOAD_MODE_KEY]: mode } }));
+          liveState = session.state;
+          if (mode === "batch") {
+            const partnersKnown = typeof data.partner_count === "number" || /^\d+$/.test(String(data.partner_count ?? ""));
+            directive += batchStartDirective(
+              missingDocuments(agent.definition, asCase, loc),
+              loc,
+              optionalDocuments(agent.definition, asCase, loc),
+              partnersKnown ? [] : [PARTNER_DOCS_HINT[loc]]
+            );
+          }
+        } else if (uploadedSoFar === 0) {
+          directive += modeChoiceDirective(loc, "the application has started (confirm their name first in the same reply if you normally would).");
+        }
+        if (directive) {
+          customerContext = `${customerContext ?? ""}${directive}`.trim();
+          if (isPulse) pulseDirective += directive;
+        }
+      }
     }
   }
   /**
@@ -4182,6 +4266,32 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
              */
             const licensed = found.filter((c) => String(c.licenseRecordId ?? "").trim());
             if (licensed.length === 1) rememberLicenceRecordId(licensed[0]);
+            /**
+             * A RENEWAL WITH ONE LICENSED RECORD HAS NOTHING TO ASK (7 December
+             * 2026). Staging: "Submit & Pay" → the renewal went to the licensed
+             * record (right), and the same reply then asked "Three records share
+             * trade licence 1196781 — which company is this renewal for?" (too
+             * late, and not a real question). The licensed record is the answer.
+             */
+            if (licensed.length === 1 && liveState.journeyKey === "renewal") {
+              const l = licensed[0]!;
+              return {
+                result:
+                  `${found.length} records are registered under this trade licence, and ONLY ONE holds a postal licence: ${l.name ?? l.accountId} (postal licence ${l.postalLicenseNumber ?? "on file"}). ` +
+                  `This renewal is for that record and it is already selected. Do NOT ask the customer to choose between the records, and do not list the others. ` +
+                  `Use THIS record's name and postal licence number in the summary.\n` +
+                  ((await withOutstanding(l)) || JSON.stringify(l)),
+              };
+            }
+            /**
+             * A REAL CHOICE HOLDS THE SUBMISSION. Asked once per licence number;
+             * submitLicenseRequest refuses until the customer has replied.
+             */
+            const licenceAsked = String(input.tradeLicenseNumber ?? "");
+            if ((liveState.data as Record<string, unknown>)[COMPANY_CHOICE_ASKED] !== licenceAsked) {
+              session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, [COMPANY_CHOICE_PENDING]: true, [COMPANY_CHOICE_ASKED]: licenceAsked } }));
+              liveState = session.state;
+            }
             return {
               result:
                 `MORE THAN ONE COMPANY is registered under that trade licence number (${found.length}). ` +
