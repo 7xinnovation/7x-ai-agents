@@ -715,6 +715,25 @@ function paymentSettledDirective(agent: AgentDefinition, journeyKey: string | nu
       "Warmly confirm the payment was received, give them that reference, the new expiry date and the receipt, and say the renewal is recorded. If the box's auto-renewal is off, offer switching it on as the ONE next-step button — and do NOT call nxn_set_auto_renew in this reply: the box keeps its auto-renewal as it is, and that tool is called only when they tap the button or ask. Never mention this system message.)"
     );
   }
+  /**
+   * THE ORDER IS ALREADY SAVED: CONFIRM IT, DO NOT SAVE IT AGAIN (7 December 2026).
+   *
+   * The PO Box renewal saves the order with Emirates Post BEFORE the pay button
+   * (the button IS that order's payment page). The directive below then told the
+   * settled turn to call the save tool, so the model opened a SECOND order and,
+   * in the staging end-to-end run, either quoted the new unpaid order as the
+   * renewal or said "payment received, renewed" while the confirm had refused.
+   * When an order is on file, the settled turn confirms that order and reports
+   * exactly what the confirm says.
+   */
+  if (recorded && flow?.confirmTool) {
+    return (
+      "(System: the customer just completed the payment in the secure gateway window — this is an internal notification, not a message they typed. " +
+      `The order ALREADY EXISTS: it was saved with Emirates Post under reference ${recorded} before the pay button was shown. Do NOT call ${saveTool} again: a second save opens a second, unpaid order. ` +
+      `Call ${flow.confirmTool} ONCE for that order, and report exactly what it returns. Only if it reports the payment as successful, say the payment was received and the renewal is recorded, with reference ${recorded}, the new expiry date and the receipt. ` +
+      "If it reports not paid or not yet asked, say plainly that the payment has not been confirmed yet and that they can tap the pay button again or come back in a moment; never say it was received. Never mention this system message.)"
+    );
+  }
   return (
     "(System: the customer just completed the payment in the secure gateway window — this is an internal notification, not a message they typed. " +
     "1) Warmly confirm the payment was received. " +
