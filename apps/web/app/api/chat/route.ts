@@ -4473,6 +4473,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           userMessage: effectiveMessage,
           case: session.state,
           // The one-tap renewal saves in the same turn — see withOneTapOpener.
+          // Tool results back to the caller for the grounding audit: test sessions only (never on a deployment without mock).
+          traceToolResults: uaePassMockAllowed() && (session.userRef === MOCK_PERSONA_SUB || body.mock === true || body.sandbox === true),
           maxToolRounds: agent.definition.tenantSlug === "nxn" && authenticated && isOneTapOpener(effectiveMessage ?? "", authenticated) ? 10 : undefined,
           locale: body.locale,
           authenticated,
