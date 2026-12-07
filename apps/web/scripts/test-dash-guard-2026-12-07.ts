@@ -19,5 +19,5 @@ let ok = true;
 for (let t = 0; t < 80 && ok; t++) { const g = dashGuard(); let out = ""; for (let i = 0; i < fence.length;) { const n = 1 + Math.floor(rand() * 7); out += g.push(fence.slice(i, i + n)); i += n; } out += g.flush(); if (out !== fixedFence) { ok = false; console.log("    streamed:", JSON.stringify(out)); } }
 check("any chunking gives the whole-text result, fences included", ok);
 const route = readFileSync(new URL("../app/api/chat/route.ts", import.meta.url), "utf8");
-check("the route runs it on every reply, all three places, and flushes it", (route.match(/register\.push\(dashes\.push\(bareAck\.push\(/g) ?? []).length === 3 && /\+ dashes\.flush\(\)\) \+ register\.flush\(\)/.test(route));
+check("the route runs it on every reply, all three places, and flushes it", (route.match(/register\.push\(dashes\.push\((?:addrs\.push\()?bareAck\.push\(/g) ?? []).length === 3 && /\+ dashes\.flush\(\)\) \+ register\.flush\(\)/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

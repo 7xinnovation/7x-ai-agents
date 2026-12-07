@@ -24,7 +24,8 @@ import { redactGuestPII } from "./pii";
 import { log } from "./logger";
 
 /** Bodies are for reading, not for archiving. */
-const MAX_BODY = 4000;
+/** Long enough for a full branch list or bundle catalogue, so the log shows what the assistant was given (7 Dec 2026: 4000 cut them off). */
+const MAX_BODY = 24000;
 
 /** Query parameters whose VALUE is a secret wherever it appears. */
 const SECRET_PARAM = /^(.*(?:secret|password|passwd|pwd).*|.*api[_-]?key.*|.*access[_-]?token.*|token|code|signature|sig)$/i;

@@ -88,6 +88,7 @@ import { internalsGuard } from "@/lib/internalsGuard";
 import { bareAckGuard } from "@/lib/bareAckGuard";
 import { arabicRegisterGuard } from "@/lib/arabicRegister";
 import { dashGuard } from "@/lib/dashGuard";
+import { addressGuard } from "@/lib/addressGuard";
 import { boxTapAsRenewPill } from "@/lib/renewPill";
 import { branchNarrationGuard, branchIndex, branchNamedIn } from "@/lib/branchName";
 import { setAutoRenew } from "@/lib/nxnAutoRenew";
@@ -4235,6 +4236,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         const register = arabicRegisterGuard();
         // No em-dash or en-dash in prose (lib/dashGuard); fences are left to the parsers.
         const dashes = dashGuard();
+        // No web address the system did not give (lib/addressGuard).
+        const addrs = addressGuard();
         // "I'll fetch the numbers at Al Rashidiyah" — for a customer who had
         // just pressed Al Barsha. The list that followed was Al Barsha's and was
         // right; only the sentence announcing it drifted, into a real branch
@@ -4585,13 +4588,13 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             // URL, and the id filter takes the backend's own keys back out of the
             // prose ("Naif Post Office (officeId: 214) confirmed").
             const piped = payGuard ? payGuard.push(ev.delta) : ev.delta;
-            const out = internals.push(register.push(dashes.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(idFilter.push(uploadGuard.push(totalGuard.push(durationGuard.push(feeGuard.push(piped)))))))))))))))); 
+            const out = internals.push(register.push(dashes.push(addrs.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(idFilter.push(uploadGuard.push(totalGuard.push(durationGuard.push(feeGuard.push(piped))))))))))))))))); 
             if (out) { send({ type: "text", delta: out }); finalText += out; }
           } else {
             // Anything that is not text ends the run the fence could be inside, so
             // whatever is still held goes out before it -- held bytes must never
             // be dropped on the floor.
-            const held = internals.push(register.push(dashes.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(
+            const held = internals.push(register.push(dashes.push(addrs.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(
               idFilter.push(
                 uploadGuard.push(
                   totalGuard.push(
@@ -4600,7 +4603,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
                   ) + totalGuard.flush()
                 ) + uploadGuard.flush()
               ) + idFilter.flush()
-            ))))))) + idMask.flush()))));
+            ))))))) + idMask.flush())))));
             if (held) { send({ type: "text", delta: held }); finalText += held; }
             send(ev);
           }
@@ -4733,7 +4736,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           }
         }
         {
-          const rest = internals.push(register.push(dashes.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(idFilter.push(
+          const rest = internals.push(register.push(dashes.push(addrs.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(idFilter.push(
             uploadGuard.push(
               totalGuard.push(
                 durationGuard.push(feeGuard.push(payGuard ? payGuard.flush() : "") + feeGuard.flush()) +
@@ -4741,7 +4744,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               ) + totalGuard.flush()
             ) +
               uploadGuard.flush()
-          ) + idFilter.flush()) + narration.flush()) + echo.flush()) + branchNarration.flush()) + links.flush()) + mapOffer.flush()) + keyGuard.flush()) + idMask.flush()) + bareAck.flush()) + dashes.flush()) + register.flush()) + internals.flush();
+          ) + idFilter.flush()) + narration.flush()) + echo.flush()) + branchNarration.flush()) + links.flush()) + mapOffer.flush()) + keyGuard.flush()) + idMask.flush()) + bareAck.flush()) + addrs.flush()) + dashes.flush()) + register.flush()) + internals.flush();
           if (rest) { send({ type: "text", delta: rest }); finalText += rest; }
           // A withheld sentence is a rule the model did not keep, and the only
           // way we would ever know is here: the customer never sees it and the
@@ -4750,6 +4753,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             log.warn("internals_withheld", { agentId: agent.id, conversationId: session.conversationId, sentences: internals.dropped() });
           }
           // A corrected reply is the model not keeping the register rule; the customer never saw it, so the log is the only trace.
+          if (addrs.removed().length) {
+            log.warn("reply_address_removed", { agentId: agent.id, conversationId: session.conversationId, removed: addrs.removed() });
+          }
           if (register.changed().length) {
             log.warn("arabic_register_corrected", { agentId: agent.id, conversationId: session.conversationId, changes: register.changed() });
           }
