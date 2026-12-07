@@ -10,6 +10,12 @@ check("the 6 December message", boxTapAsRenewPill("450070، دبي.", askedAr, n
 check("the button label as tapped", boxTapAsRenewPill("50500 · دبي · MyHome · ينتهي 19-08-2026", askedAr, nxn) === "جدّد صندوق البريد 50500 في دبي لسنة إضافية بنفس الباقة والخيارات.");
 check("a number alone, signed in, keeps the language of the conversation", boxTapAsRenewPill("33417", askedAr, nxn) === "جدّد صندوق البريد 33417 لسنة إضافية بنفس الباقة والخيارات.");
 check("a guest's 'box, emirate' in English", boxTapAsRenewPill("5200, Dubai", askedEn, nxn) === "Renew my PO Box 5200 in Dubai for one more year, same bundle and options.");
+const s3 = [{ role: "user", content: "Renew my PO Box" }, { role: "assistant", content: "What's your PO Box number and which emirate is it in?\n\n(One more year on the same bundle and options is the default, just let me know if you'd like something different.)" }];
+check("7 Dec S3.2: the renewal in the customer's words, the question only asks for the box", boxTapAsRenewPill("5200, Dubai", s3, nxn) === "Renew my PO Box 5200 in Dubai for one more year, same bundle and options.", boxTapAsRenewPill("5200, Dubai", s3, nxn));
+const track = [{ role: "user", content: "I want to renew later, first track a parcel" }, { role: "assistant", content: "Sure, what's the tracking number?" }];
+check("…but a number given to a question that is not about a box stays as typed", boxTapAsRenewPill("12345678", track, nxn) === "12345678");
+const s3ar = [{ role: "user", content: "أريد تجديد صندوقي" }, { role: "assistant", content: "ما رقم الصندوق وفي أي إمارة؟" }];
+check("…and in Arabic", boxTapAsRenewPill("5200، دبي", s3ar, nxn) === "جدّد صندوق البريد 5200 في دبي لسنة إضافية بنفس الباقة والخيارات.", boxTapAsRenewPill("5200، دبي", s3ar, nxn));
 check("'Box 5200 in Abu Dhabi'", boxTapAsRenewPill("Box 5200 in Abu Dhabi", askedEn, nxn) === "Renew my PO Box 5200 in Abu Dhabi for one more year, same bundle and options.");
 check("a three-word emirate", boxTapAsRenewPill("5200 Umm Al Quwain", askedEn, nxn) === "Renew my PO Box 5200 in Umm Al Quwain for one more year, same bundle and options.");
 check("anything more said is not a tap", boxTapAsRenewPill("5200 Dubai but for two years please", askedEn, nxn) === "5200 Dubai but for two years please");
@@ -30,4 +36,5 @@ check("a settled payment on an order already saved confirms that order, never sa
 check("a settled payment with no journey on the case but an order on file still gets the renewal's confirm, never submit_case", /orderOnFile \? \(agent\.journeys/.test(route));
 check("a guest's \"Yes, that's me\" records one year before the model runs, so no duration menu is asked for", /IDENTITY_YES\.test\(body\.userMessage\)/.test(route) && /renewal_period: "1_YEAR"/.test(route));
 check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
+check("the intent gate scores the message the model acts on", /classifyIntent\(agent\.definition, effectiveMessage \?\? body\.userMessage/.test(route));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

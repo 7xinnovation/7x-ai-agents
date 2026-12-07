@@ -5617,9 +5617,20 @@ export function correctPricingInputs(
   let changed = false;
 
   // ── expiry: the box's own anniversary, in the future ──
-  const key = find("expirydate");
+  // Missing or empty (7 Dec 2026, S2: the first call went out with expiryDate ""
+  // and the model narrated its own retry to the customer, ISO date and all): one
+  // year, the renewal's default term, on the box's anniversary.
+  let key = find("expirydate");
+  if (!key || !String(body[key] ?? "").trim()) {
+    const [y0, m0, d0] = known.iso.split("-").map(Number);
+    if (y0 && m0 && d0) {
+      key = key ?? "expiryDate";
+      nextBody[key] = `${y0 + 1}-${String(m0).padStart(2, "0")}-${String(d0).padStart(2, "0")}T00:00:00`;
+      changed = true;
+    }
+  }
   if (key) {
-    const requested = String(body[key] ?? "");
+    const requested = String(nextBody[key] ?? "");
     const reqYear = Number(requested.slice(0, 4));
     const [expYear, month, day] = known.iso.split("-").map(Number);
     if (reqYear && expYear && month && day) {
@@ -5654,6 +5665,11 @@ export function correctPricingInputs(
   }
   if (bundleKey && known.bundle && !isChanging && !upgrading && asked !== known.bundle) {
     nextBody[bundleKey] = known.bundle;
+    changed = true;
+  }
+  // No bundle at all: the box's own, under Emirates Post's field name.
+  if (!bundleKey && known.bundle && !isChanging) {
+    nextBody.newBundleId = known.bundle;
     changed = true;
   }
 
