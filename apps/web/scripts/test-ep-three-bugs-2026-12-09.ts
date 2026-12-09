@@ -50,6 +50,8 @@ check("cards use the held box before the remembered one", /boxNumber: heldBoxNum
 check("a new hold becomes the case's box number", /const heldNum = heldNow && heldNow\.reference !== finalState\.hold\?\.reference \? heldBoxNumber\(\) : null;/.test(route));
 const integ = src("../lib/integrations.ts");
 check("anyone may renew a box, friend included", /ANYONE MAY RENEW THIS BOX/.test(integ) && /NEVER tell the customer the holder must do it themselves/.test(integ));
+check("a renewal asked for mid-rental is its own request, and anyone may make it", /A RENEWAL ASKED FOR IN THE MIDDLE OF SOMETHING ELSE/.test(route) && /NEVER say only the holder can renew or that you can only renew their own boxes/.test(route));
+check("a renewal summary shown during a rental moves the case to the renewal journey", /const fromRental = \/rental\/i\.test\(session\.state\.journeyKey \?\? ""\) && renewalJustShown;/.test(route));
 check("Rental/Save's language is always English or Arabic", /\.toLowerCase\(\)\.startsWith\("ar"\) \? "Arabic" : "English";\s*if \(was !== lang\)/.test(integ));
 
 console.log("\n3  Voice");
