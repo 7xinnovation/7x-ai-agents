@@ -1645,6 +1645,8 @@ export async function buildApiTools(
   getGsbCompanies: () => string[];
   /** The payment Emirates Post opened on their gateway, from either save. */
   getGatewayPayment: () => { url: string; reference: string; orderNo: string | null; amount?: number | null; openedAt?: string | null; gatewayOrderId?: string | null; paidAt?: string | null } | null;
+  /** Whether a PO Box order save (rental or renewal) was sent this turn, whatever came back. */
+  saveAttempted: () => boolean;
 }> {
   const integrations = (await listIntegrations(agentId)).filter((i) => i.enabled);
   const tools: Anthropic.Tool[] = [];
@@ -1761,6 +1763,8 @@ export async function buildApiTools(
    * A rental gets here through a hold; a guest renewal has no hold at all. Kept
    * apart from the hold so both can find it.
    */
+  /** PO Box order saves sent this turn — see saveAttempted. */
+  let saveAttempts = 0;
   let gatewayPayment: { url: string; reference: string; orderNo: string | null; amount?: number | null; openedAt?: string | null; gatewayOrderId?: string | null; paidAt?: string | null } | null =
     opts.initialGatewayPayment
       ? {
@@ -3869,22 +3873,54 @@ export async function buildApiTools(
      * somebody asks where a rental came from.
      *
      * Writes only. A transaction is a POST or a PUT; stamping every availability
-     * lookup would add noise to the thing they are trying to count. Never
-     * overwritten: a value already on the payload was put there deliberately.
+     * lookup would add noise to the thing they are trying to count. Always
+     * ours: a value the model wrote ("Web") is replaced — see below.
      *
      * Scoped by the host rather than by the integration's name, because the name
      * is whatever an admin typed ("NXN Staging" points at production).
      */
+    if (/(guest_renewal_save|rental_save|renewal_save)$/i.test(toolName)) saveAttempts++;
+    /**
+     * ONE ORDER PER RENEWAL (9 December 2026). Production, box 14414: the guest
+     * renewal was saved at 06:25:16 (order 261240480) and again at 06:25:59
+     * (261240482), identical but for renewedBy — two orders on Emirates Post's
+     * side, one left unpaid. While this conversation holds an unpaid order whose
+     * amount matches, a second save is not sent; the open payment is offered
+     * again. A changed term or bundle changes the amount and goes through.
+     */
+    if (/(guest_renewal_save|rental_save)$/i.test(toolName) && gatewayPayment && !gatewayPayment.paidAt) {
+      const b = ((input ?? {}).body ?? {}) as Record<string, unknown>;
+      const total = Number(b.totalAmount ?? b.amount ?? NaN);
+      const same = gatewayPayment.amount == null || !Number.isFinite(total) || Math.abs(total - gatewayPayment.amount) < 0.01;
+      if (same) {
+        return {
+          result:
+            `ALREADY SAVED — NOTHING WAS SENT, and nothing is wrong. This conversation already has an unpaid order${gatewayPayment.orderNo ? ` (${gatewayPayment.orderNo})` : ""} for this, with its payment open on Emirates Post's gateway. ` +
+            `A second save would create a second order. Present the SAME payment again as a pay block (url: ${gatewayPayment.url}${gatewayPayment.amount != null ? `, amount: AED ${gatewayPayment.amount.toFixed(2)}` : ""}) and confirm it once they have paid. ` +
+            "If the customer has changed the term or the bundle, the amount changes and the save may be sent with the new figures.",
+          isError: true,
+        };
+      }
+    }
+
     if (/emiratespost\.ae/i.test(String(entry.spec.baseUrl ?? ""))) {
       if (/^(POST|PUT|PATCH)$/i.test(String(entry.op.method))) {
         const b = (input ?? {}).body;
-        const field = sourceFieldOf(entry.op);
+        /**
+         * WE ARE ALWAYS PoBoxAIBot (9 December 2026). Emirates Post: "there is no
+         * record with source Agent". In 30 days of production every guest renewal
+         * save went out as "Web" — the model wrote it, and the value it wrote used
+         * to win — and every Rental/Save went out with no source at all: our stored
+         * copy of that operation does not list requestSource, although their live
+         * SavePoBoxRequest does (scripts/test-nxn-source-field-2026-10-20). The
+         * saves that carry a transaction now always say who we are.
+         */
+        const SAVES = /(rental_save|renewal_save|tijari_save|agent_save|changeaddress)/i;
+        const field = sourceFieldOf(entry.op) ?? (SAVES.test(toolName) ? "requestSource" : null);
         if (field && b && typeof b === "object" && !Array.isArray(b)) {
           const body = { ...(b as Record<string, unknown>) };
-          // Any casing already on the payload counts as set: the model is told
-          // to send requestSource on the guest renewal, and what it sent wins.
-          const already = Object.keys(body).some((k) => /^(request)?source$/i.test(k) && asStr(body[k]));
-          if (!already) {
+          for (const k of Object.keys(body)) if (/^(request)?source$/i.test(k) && k !== field) delete body[k];
+          if (body[field] !== REQUEST_SOURCE) {
             body[field] = REQUEST_SOURCE;
             input = { ...input, body };
           }
@@ -5665,6 +5701,7 @@ export async function buildApiTools(
     getBranchNames: () => branchNamesShown(opts.conversationId),
     getUniqueByNumber: () => uniqueByNumber,
     getGatewayPayment: () => gatewayPayment,
+    saveAttempted: () => saveAttempts > 0,
     getGsbCompanies: () => [...gsbCompanies],
   };
 }

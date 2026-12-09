@@ -39,7 +39,7 @@ check("the value is the one in their enum", /const REQUEST_SOURCE = process\.env
 check("...and never the one that was not", !/(=|\|\|)\s*"ChatBot"/.test(src));
 check("...and can be changed without a deploy", /process\.env\.NXN_REQUEST_SOURCE/.test(src));
 check("it is written under the name their schema declares", /body\[field\] = REQUEST_SOURCE/.test(block));
-check("...which is read off this operation's own body schema", /const field = sourceFieldOf\(entry\.op\);/.test(block));
+check("...which is read off this operation's own body schema, or requestSource on a save", /const field = sourceFieldOf\(entry\.op\) \?\? \(SAVES\.test\(toolName\) \? "requestSource" : null\);/.test(block));
 check("...and nothing is stamped where no field is declared", /if \(field && b && typeof b === "object"/.test(block));
 
 console.log("\nOnly Emirates Post, and only their transactions");
@@ -48,9 +48,9 @@ check("scoped by HOST, not by the integration's name", /entry\.spec\.baseUrl/.te
 check("writes only — POST, PUT, PATCH", /\^\(POST\|PUT\|PATCH\)\$/.test(block));
 check("a read is not stamped just for being a read", !/GET/.test(block.split("A few of their reads")[0] ?? ""));
 
-console.log("\nIt never overwrites, and never invents");
-check("a source already on the payload wins", /if \(!already\)/.test(block));
-check("either name and any casing counts as already set", /\/\^\(request\)\?source\$\/i\.test\(k\) && asStr\(body\[k\]\)/.test(block));
+console.log("\nIt is always ours (9 December 2026: the model's \"Web\" used to win), and never invents a query parameter");
+check("a source the model wrote is replaced with ours", /if \(body\[field\] !== REQUEST_SOURCE\)/.test(block));
+check("a second spelling of the field is removed, not left beside it", /\/\^\(request\)\?source\$\/i\.test\(k\) && k !== field\) delete body\[k\]/.test(block));
 check("a query parameter is only set where the operation declares one", /entry\.op\.params \?\? \[\]\)\.find/.test(block));
 check("...matched on a name ending in 'source'", /\/source\$\/i\.test/.test(block));
 check("...and not overwritten either", /!asStr\(inp\[srcParam\.name\]\)/.test(block));

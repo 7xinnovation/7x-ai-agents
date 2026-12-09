@@ -195,6 +195,8 @@ export interface RunTurnInput {
    */
   /** People the MoE registry marks as non-resident, for the residence guard. */
   registryNonResidents?: () => string[];
+  /** Whether a PO Box order save was ever sent in this conversation (the escalation guard). */
+  orderAttempted?: () => boolean;
   runExtraTool?: (
     name: string,
     input: Record<string, unknown>,
@@ -605,6 +607,7 @@ export async function* runTurn(input: RunTurnInput): AsyncGenerator<Orchestrator
           intent,
           userMessage: input.userMessage,
           registryNonResidents: input.registryNonResidents,
+          orderAttempted: input.orderAttempted,
           authoritativeAmount: input.authoritativeAmount?.() ?? null,
           extraCharge: input.extraCharge?.() ?? null,
           holdBackedSaveTools: input.holdBackedSaveTools,
