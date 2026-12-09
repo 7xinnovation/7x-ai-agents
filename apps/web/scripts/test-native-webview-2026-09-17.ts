@@ -111,7 +111,7 @@ check(
 check("...and is translated at render time", /toolEvent \? toolStatusLabel\(toolEvent, locale === "ar"\) : null/.test(exp));
 for (const [what, re] of [
   ["the voice bar", /t\.voiceConnecting/],
-  ["the mic button", /aria-label=\{voice\.active \? t\.voiceStop : t\.voiceStart\}/],
+  ["the mic button", /aria-label=\{voice\.active && !voice\.parked \? t\.voiceStop : t\.voiceStart\}/],
   ["the send button", /aria-label=\{t\.send\}/],
   ["the payment card", /const p = PAY_STR\[locale === "ar" \? "ar" : "en"\]/],
 ] as const) {

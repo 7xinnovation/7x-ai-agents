@@ -2075,6 +2075,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     return holdTermMismatch(hold?.expiryDate ?? null, str(d.duration) ?? str(d.rental_duration) ?? null);
   };
 
+  /** The number of the box held right now, read back from its unique id; null without a hold. */
+  const heldBoxNumber = (): string | null => {
+    const uid = apiTools.getLastHold()?.uniqueBoxId;
+    if (!uid) return null;
+    return Object.entries(apiTools.getUniqueByNumber()).find(([, u]) => u === uid)?.[0] ?? null;
+  };
   const authoritativeAmount = (extras?: { keyDelivery?: boolean }) => {
     // A hold for the wrong term cannot price this rental. Saying nothing sends
     // the model back to Rental/Select, which is the only thing that fixes it.
@@ -2164,6 +2170,27 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
   }
   const isPaymentSettled = Boolean(body.paymentSettled) && !isPulse;
   const isDocumentUploaded = Boolean(body.documentUploaded) && !isPulse && !isPaymentSettled;
+
+  /**
+   * THE TURN IS HELD IN THE LANGUAGE THE CUSTOMER JUST USED (9 December 2026).
+   *
+   * Production, 7 December: an English voice session; the customer said one
+   * sentence in Arabic and the page moved to Arabic; their next sentence was
+   * English, and the reply came back in ARABIC. The page was told the customer
+   * had switched back (the locale event below) while the model was still told
+   * "reply in Arabic", because the turn ran in the language the page had been
+   * in when the message was sent. The page then showed the Arabic reply
+   * translated into English and the voice read the Arabic original aloud.
+   *
+   * So the language the message is written in is the turn's language, for the
+   * prompt and everything else. `pageLocale` keeps what the page was in, which
+   * is what the locale event compares against.
+   */
+  const pageLocale = body.locale;
+  if (!isPulse && !isPaymentSettled && !isDocumentUploaded) {
+    const wrote = messageLocale(body.userMessage);
+    if (wrote && wrote !== body.locale) body.locale = wrote;
+  }
 
   /**
    * WHICH COMPANY, ANSWERED (7 December 2026). A choice between several
@@ -2455,7 +2482,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    * So the change is stated rather than left to be inferred. Only when the two
    * actually disagree: on every ordinary turn this adds nothing.
    */
-  const heldIn = historyLocale(session.history);
+  // ...or only the LAST reply was in the other language: the 7 December
+  // transcript was mixed, so the four-message read came back undecided, and the
+  // model mirrored the one Arabic reply right above the English question.
+  const heldIn = historyLocale(session.history) ?? historyLocale(session.history, 1);
   if (heldIn && heldIn !== body.locale) {
     const from = heldIn === "ar" ? "Arabic" : "English";
     const to = body.locale === "ar" ? "Arabic" : "English";
@@ -4578,7 +4608,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         // where the message already is, and the client should not have to guess
         // a language from rendered markdown.
         const spoken = messageLocale(body.userMessage);
-        if (spoken && spoken !== body.locale) send({ type: "locale", locale: spoken });
+        if (spoken && spoken !== pageLocale) send({ type: "locale", locale: spoken });
         const links = linkGuard(body.locale);
         // Written Arabic stays standard Arabic, whatever the customer wrote (lib/arabicRegister).
         const register = arabicRegisterGuard();
@@ -4731,11 +4761,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           // Selection Summary twice, as two bugs; asked for it directly, the
           // assistant produced a card carrying both — so they were in the case
           // all along and only ever absent from the card.
+          // The box HELD now, before the one the case remembers: on 8 December
+          // a second rental held 22652 and every card still said 2862, the box
+          // from the day before. And never the hold's unique id, which is not
+          // a box number (a card on 7 December read "PO Box: 2376050").
           () => ({
-            boxNumber:
-              str(liveState.data.box_number) ??
-              apiTools.getLastHold()?.uniqueBoxId ??
-              null,
+            boxNumber: heldBoxNumber() ?? str(liveState.data.box_number) ?? null,
             branch: str(liveState.data.branch) ?? null,
           }),
           body.locale,
@@ -6060,6 +6091,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               amount: payNow.amount ?? finalState.gatewayPayment?.amount ?? null,
             },
           };
+        }
+        // A NEW HOLD IS THE BOX NOW (9 December 2026): the case kept the box
+        // from the day before, and the cards said 2862 over a hold on 22652.
+        const heldNum = heldNow && heldNow.reference !== finalState.hold?.reference ? heldBoxNumber() : null;
+        if (heldNum && heldNum !== str(finalState.data.box_number)) {
+          finalState = { ...finalState, data: { ...finalState.data, box_number: heldNum } };
         }
         if (heldNow && holdChanged) {
           finalState = {

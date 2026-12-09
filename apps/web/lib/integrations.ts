@@ -2661,10 +2661,17 @@ export async function buildApiTools(
             patched = true;
           }
         }
-        if (blank(up.language)) {
-          up.language = String(opts.locale ?? "").toLowerCase().startsWith("ar") ? "Arabic" : "English";
-          body.userProfile = up;
-          patched = true;
+        // "English" or "Arabic", whatever was written. The model writes "en" or
+        // "EN", Emirates Post refuses both (400, userProfile.language), and every
+        // production rental on 7 and 8 December failed its first save on it.
+        {
+          const was = String(up.language ?? "").trim();
+          const lang = (blank(up.language) ? String(opts.locale ?? "") : was).toLowerCase().startsWith("ar") ? "Arabic" : "English";
+          if (was !== lang) {
+            up.language = lang;
+            body.userProfile = up;
+            patched = true;
+          }
         }
         if (blank(up.customerNameEN) || blank(up.customerNameAr) || blank(up.mobileNumber) || blank(up.email)) {
           const known = opts.verifiedProfile ? await opts.verifiedProfile().catch(() => null) : null;
@@ -4564,6 +4571,23 @@ export async function buildApiTools(
             ? ` Offer ONLY: renew it, add or remove an authorised agent, auto-renewal, and linking another box to the account.` +
               ` Do NOT offer to link a trade licence — that belongs to a corporate subscription and there is nothing on a personal box for it to attach to. Do not list it and then explain why it is unavailable; simply do not offer it.`
             : ` A trade licence link (Tijari) applies here as well as the personal options: renewal, authorised agents, auto-renewal, and linking another box.`),
+      };
+    }
+    /**
+     * ANYONE MAY RENEW A BOX (9 December 2026).
+     *
+     * Production, 7 December: a signed-in customer asked to renew a friend's
+     * box, and Mira said the holder must sign in themselves and offered only a
+     * callback. The renewal asks who is renewing (owner, family member, agent,
+     * someone else) precisely because it is not only the holder who does it.
+     */
+    if (!res.isError && /guest_renewal_details/i.test(toolName)) {
+      res = {
+        ...res,
+        result:
+          res.result +
+          "\n\nANYONE MAY RENEW THIS BOX: the holder, a family member, an authorised agent, a company employee or someone else (a friend). It does NOT need the holder to sign in, and it does not matter whose account the customer is signed in to or whether the box is on it. NEVER tell the customer the holder must do it themselves and never offer a callback instead of the renewal. Carry on as for any renewal: duration, preferences, who is renewing (\"Someone else\" for a friend), then the order and the payment." +
+          " This renewal is ITS OWN REQUEST: nothing from a rental in this conversation (its box number, branch, registration fee or total) belongs on the renewal's summary.",
       };
     }
     if (!res.isError && /renewal_details/i.test(toolName)) {
