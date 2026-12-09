@@ -344,6 +344,8 @@ export interface DispatchInput {
    * source that can answer the question without asking anybody.
    */
   registryNonResidents?: () => string[];
+  /** Whether a PO Box order save was ever sent in this conversation (any outcome). */
+  orderAttempted?: () => boolean;
   /**
    * A total the BACKEND has committed to for this transaction — the minimumAmount
    * on an Emirates Post hold. It outranks both the definition's price and the
@@ -1192,6 +1194,33 @@ export async function dispatchTool(
 
     case "request_escalation": {
       if (!adapters.crm) return { result: "No CRM configured for escalation.", state, events, isError: true };
+      /**
+       * NO "SYSTEM ISSUE" THAT NEVER HAPPENED (9 December 2026).
+       *
+       * Production, PO Box 533: "I'm unable to submit the renewal right now due
+       * to a system issue" and INQ-01315463 — and nothing had been sent to
+       * Emirates Post at all; the save was never attempted. On a PO Box rental or
+       * renewal, an escalation that blames a system or technical failure is
+       * refused while no order has been attempted in this conversation. The
+       * customer asking for a person themselves is not affected.
+       */
+      {
+        const journey = String(state.journeyKey ?? "");
+        const claimsFailure = /\b(system|technical|unable to (submit|process|complete)|could ?n.t (submit|process|complete)|error|fail(ed|ure)?|not working)\b/i.test(String(input.reason ?? ""));
+        const triedOrder = Boolean(ctx.orderAttempted?.()) || Boolean((state as { gatewayPayment?: unknown }).gatewayPayment) || Boolean(state.reference);
+        const askedForPerson = /\b(call ?back|speak|talk|human|person|agent|someone|complain)/i.test(String(ctx.userMessage ?? "")) || /اتصال|موظف|شكوى/.test(String(ctx.userMessage ?? ""));
+        if (/po_box_(renewal|rental)$/.test(journey) && claimsFailure && !triedOrder && !askedForPerson) {
+          return {
+            result:
+              "NOT RAISED — and nothing has failed. No order has been sent to Emirates Post in this conversation yet, so there is no system issue to report. " +
+              "Carry on with the journey: call its save tool now with the details already collected, and open the payment it returns. " +
+              "Only if that call itself comes back with an error may you tell the customer it could not go through.",
+            state,
+            events,
+            isError: true,
+          };
+        }
+      }
       /**
        * ONE ENQUIRY, ONE REFERENCE.
        *

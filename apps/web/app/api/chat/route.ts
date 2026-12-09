@@ -4,8 +4,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { Locale, tr, type AgentDefinition, type CaseState } from "@dialog/config";
 import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry } from "@dialog/core";
 import { randomUUID } from "node:crypto";
-import { getDb, payments, documents as documentsTable, documentBlobs } from "@dialog/db";
-import { and, desc, eq } from "drizzle-orm";
+import { getDb, payments, documents as documentsTable, documentBlobs, apiCalls } from "@dialog/db";
+import { and, desc, eq, ilike } from "drizzle-orm";
 import { getAgentBySlug, getAgentById, type LoadedAgent } from "@/lib/agents";
 import { isMaster, delegateSlugs, delegateOf, lastReplyIn, routeTurn, whichService, delegateOpening, isGreeting } from "@/lib/masterAgent";
 import { ensureAdapters } from "@/lib/registry";
@@ -2845,6 +2845,42 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       session.state = await mutateCase(session.caseId, (st: CaseState) => ({ ...st, data: { ...st.data, renewal_period: "1_YEAR" } }));
     }
   }
+  /**
+   * A RENEWAL UNDER WAY IS THE RENEWAL JOURNEY (9 December 2026).
+   *
+   * Production, PO Box 533: box found, priced at AED 300, "Yes, that's me",
+   * billing form, "The owner" — and the case never had a journey. Without one
+   * the renewal's save step is not the model's to take: it said payment was
+   * "not required", then that it was "unable to submit due to a system issue",
+   * and raised INQ-01315463. Nothing had been sent to Emirates Post at all.
+   * set_journey had been left to the model and was never called.
+   *
+   * So the server sets it, before the model runs, once the renewal has plainly
+   * begun: a renewal period recorded (the "Yes, that's me" above) on a case
+   * with no journey. Personal or corporate is the box's own rentType, read off
+   * the details Emirates Post returned in this conversation.
+   */
+  const renewalShown = session.history.some((h) => h.role === "assistant" && /title:\s*(Renewal summary|ملخص التجديد)/i.test(String(h.content ?? "")));
+  if (agent.definition.tenantSlug === "nxn" && !session.state.journeyKey && !isPaymentSettled && (str(session.state.data.renewal_period) || renewalShown)) {
+    let corporate = false;
+    try {
+      const [last] = await getDb()
+        .select({ body: apiCalls.responseBody })
+        .from(apiCalls)
+        .where(and(eq(apiCalls.conversationId, session.conversationId), ilike(apiCalls.tool, "%renewal_details%"), eq(apiCalls.ok, true)))
+        .orderBy(desc(apiCalls.createdAt))
+        .limit(1);
+      corporate = /"rentType"\s*:\s*"c/i.test(String(last?.body ?? ""));
+    } catch {
+      /* unreadable: personal, the common case; both journeys renew through the same calls */
+    }
+    const key = corporate ? "corporate_po_box_renewal" : "personal_po_box_renewal";
+    if (agent.definition.journeys.some((j) => j.key === key)) {
+      session.state = await mutateCase(session.caseId, (st: CaseState) => (st.journeyKey ? st : { ...st, journeyKey: key }));
+      liveState = session.state;
+      await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "renewal_journey_set_by_server", payload: { journey: key } });
+    }
+  }
   const effectiveMessage = isPulse
     ? pulseDirective
     : isPaymentSettled
@@ -2937,6 +2973,23 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    * writing to it from a tool handler would race the turn's own save.
    */
   const registryNonResidents = new Set<string>();
+  /**
+   * Whether this conversation ever SENT a PO Box order save, in an earlier turn
+   * — the escalation guard's evidence that a "system issue" could be real.
+   */
+  let orderSavedBefore = false;
+  if (agent.definition.tenantSlug === "nxn") {
+    try {
+      const [hit] = await getDb()
+        .select({ id: apiCalls.id })
+        .from(apiCalls)
+        .where(and(eq(apiCalls.conversationId, session.conversationId), ilike(apiCalls.tool, "%_save")))
+        .limit(1);
+      orderSavedBefore = Boolean(hit);
+    } catch {
+      orderSavedBefore = true; // cannot tell: never block a real escalation on a failed read
+    }
+  }
   /**
    * Account.EPG_License__c for the company this renewal is for.
    *
@@ -4789,6 +4842,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           customerContext: withOneTapOpener(withBillingRules(withPaymentMethods(customerContext, agent.definition), agent.definition, authenticated, session.state), effectiveMessage, agent.definition, authenticated, session.state),
           extraTools,
           registryNonResidents: () => [...registryNonResidents],
+          orderAttempted: () => orderSavedBefore || apiTools.saveAttempted(),
           epglApplicationId: currentEpglApplicationId,
           /**
            * EPGL 2.0: ask Salesforce to invoice this application, before the
