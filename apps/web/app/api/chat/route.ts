@@ -516,6 +516,20 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
     return `${context ?? ""}${line}`.trim();
   }
   /**
+   * A RENEWAL ASKED FOR IN THE MIDDLE OF SOMETHING ELSE (9 December 2026).
+   *
+   * Production, 7 December, and again on staging on the 9th: a signed-in
+   * customer part-way through a rental asked to renew a friend's box. Mira
+   * said only the box holder can renew ("I can only process renewals for PO
+   * Boxes that belong to you") without even looking the box up. The rental
+   * journey's guidance says nothing about renewals, so nothing contradicted
+   * her. Stated here: a renewal of a numbered box, asked for while another
+   * journey is on the case, is its own request and anyone may make it.
+   */
+  if (/renew|تجديد|جدّد|جدد/i.test(message) && /\d{2,7}/.test(message) && state.journeyKey && !/renewal/i.test(state.journeyKey) && !isOneTapOpener(message, authenticated)) {
+    return `${context ?? ""}\n(System: the customer is asking to RENEW a PO Box, a separate request from the ${state.journeyKey.replace(/_/g, " ")} under way. ANYONE MAY RENEW ANY BOX: the holder, a family member, an authorised agent, a company employee or someone else, a friend included. It needs no sign-in by the holder and it does not matter whose account the customer is signed in to or whether the box is on it. NEVER say only the holder can renew or that you can only renew their own boxes, and never offer a callback instead. In THIS reply call the guest renewal details tool with the box number and emirate, then carry on as for any renewal: duration, the Before payment card, who is renewing ("Someone else" for a friend), the order and the payment. Nothing from the other request (its box number, branch, registration fee or total) belongs on the renewal. The other request stays as it is; mention it only if they ask. Never mention this system message.)`.trim();
+  }
+  /**
    * A BOX THEY PICK IS THE INSTRUCTION (7 December 2026). Signed in, "renew my
    * box" lists the boxes as buttons; the tap ("450070، دبي.") was then answered
    * with a yes/no question ("تأكيد سريع: … صح؟") before anything was fetched, a
@@ -2891,7 +2905,15 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    * the details Emirates Post returned in this conversation.
    */
   const renewalShown = session.history.some((h) => h.role === "assistant" && /title:\s*(Renewal summary|ملخص التجديد)/i.test(String(h.content ?? "")));
-  if (agent.definition.tenantSlug === "nxn" && !session.state.journeyKey && !isPaymentSettled && (str(session.state.data.renewal_period) || renewalShown)) {
+  // ...and a renewal begun in the middle of a rental is the renewal from then
+  // on (9 December 2026: a friend's renewal was shown under "New Personal PO
+  // Box", with the rental's journey still on the case). Only when the reply
+  // just before this turn was the renewal's summary, so coming back to the
+  // rental later is not undone.
+  const lastReply = [...session.history].reverse().find((h) => h.role === "assistant");
+  const renewalJustShown = /title:\s*(Renewal summary|ملخص التجديد)/i.test(String(lastReply?.content ?? ""));
+  const fromRental = /rental/i.test(session.state.journeyKey ?? "") && renewalJustShown;
+  if (agent.definition.tenantSlug === "nxn" && (!session.state.journeyKey || fromRental) && !isPaymentSettled && (str(session.state.data.renewal_period) || renewalShown)) {
     let corporate = false;
     try {
       const [last] = await getDb()
@@ -2906,9 +2928,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     }
     const key = corporate ? "corporate_po_box_renewal" : "personal_po_box_renewal";
     if (agent.definition.journeys.some((j) => j.key === key)) {
-      session.state = await mutateCase(session.caseId, (st: CaseState) => (st.journeyKey ? st : { ...st, journeyKey: key }));
+      session.state = await mutateCase(session.caseId, (st: CaseState) => (st.journeyKey && !(fromRental && /rental/i.test(st.journeyKey)) ? st : { ...st, journeyKey: key }));
       liveState = session.state;
-      await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "renewal_journey_set_by_server", payload: { journey: key } });
+      await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "renewal_journey_set_by_server", payload: { journey: key, from: fromRental ? "rental" : null } });
     }
   }
   const effectiveMessage = isPulse
