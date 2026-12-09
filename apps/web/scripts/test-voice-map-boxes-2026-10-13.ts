@@ -27,7 +27,7 @@ const hook = src("../app/embed/[agent]/useVoiceChat.ts");
 // The analyser came back on 28 October — as the meter that ENDS THE TURN, not as a barge-in detector. The barge-in is still words.
 check("the energy meter is gone from the barge-in", !/BARGE_RMS|BARGE_SUSTAIN|getFloatTimeDomainData/.test(hook) && /heardTheCustomer\(heard, spokenTextRef\.current\)/.test(hook));
 check("a second recogniser runs only while speaking and is stopped when done", /startBargeListener\(\);/.test(hook) && /const done = useCallback\(\(\) => \{\s*stopBargeListener\(\);/.test(hook));
-check("the hook exposes interrupt", /return \{ supported, active, connecting: false, listening, speaking, error, toggle, interrupt \}/.test(hook));
+check("the hook exposes interrupt", /return \{ supported, active, connecting: false, listening, speaking, error, toggle, interrupt, talk, parked, hint \}/.test(hook));
 check("desktop only: Android and Apple devices interrupt by tap", /android\|iphone\|ipad\|ipod/.test(hook) && /navigator\.vendor/.test(hook));
 check("an interrupted utterance returns at once instead of waiting out the audio", /if \(controller\.signal\.aborted\)/.test(hook));
 check("the fallback to the device voice is said in the console once", /the natural voice is unavailable/.test(hook) && /warnedRef/.test(hook));
@@ -43,7 +43,7 @@ check("bagOfWords drops punctuation and case", [...bagOfWords("Hello, World! hel
 
 console.log("\nVoice — the experience");
 const exp = src("../app/embed/[agent]/Experience.tsx");
-check("the voice bar offers Speak now while the assistant speaks, in both languages", /voice\.speaking \? \(\s*<button type="button" className="dlg-voice-bar-stop" onClick=\{voice\.interrupt\}>\{t\.voiceInterrupt\}<\/button>/.test(exp) && /voiceInterrupt: "Speak now"/.test(exp) && /voiceInterrupt: "تحدّث الآن"/.test(exp));
+check("the voice bar offers Speak now while the assistant speaks, in both languages", /voice\.speaking \|\| \(voice\.parked && !voice\.listening\) \? \(\s*<button type="button" className="dlg-voice-bar-stop" onClick=\{voice\.talk\}>\{t\.voiceInterrupt\}<\/button>/.test(exp) && /voiceInterrupt: "Speak now"/.test(exp) && /voiceInterrupt: "تحدّث الآن"/.test(exp));
 
 console.log("\nMap — the branch proxy asks the PO Box integration");
 const br = src("../app/api/nxn/branches/route.ts");

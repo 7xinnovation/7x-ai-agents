@@ -162,6 +162,7 @@ export const STR = {
     voiceSpeaking: "Speaking…",
     voiceListening: "Listening…",
     voiceInterrupt: "Speak now",
+    voiceTapToTalk: "Tap the mic to speak",
     withdraw: "Withdraw & erase",
     withdrawHint: "Withdraw my permission — stop everything and erase what was collected",
     withdrawing: "Withdrawing…",
@@ -242,6 +243,7 @@ export const STR = {
     voiceSpeaking: "جارٍ التحدث…",
     voiceListening: "جارٍ الاستماع…",
     voiceInterrupt: "تحدّث الآن",
+    voiceTapToTalk: "اضغط على الميكروفون للتحدث",
     withdraw: "سحب الإذن ومسح البيانات",
     withdrawHint: "اسحب إذني — أوقِف كل شيء وامسح ما تم جمعه",
     withdrawing: "جارٍ السحب…",
@@ -3739,13 +3741,15 @@ export function Experience({
             {voice.active ? (
               <div className={`dlg-voice-bar${voice.error ? " is-error" : voice.speaking ? " is-speaking" : voice.listening ? " is-listening" : ""}`}>
                 <span className="dlg-voice-bar-dot" />
-                <span>{voice.error ? voice.error : voice.connecting ? t.voiceConnecting : voice.speaking ? t.voiceSpeaking : voice.listening ? t.voiceListening : t.voiceOn}</span>
+                <span>{voice.error ? voice.error : voice.connecting ? t.voiceConnecting : voice.speaking ? t.voiceSpeaking : voice.listening ? voice.hint || t.voiceListening : voice.parked ? t.voiceTapToTalk : t.voiceOn}</span>
                 {/* A way to interrupt that does not depend on the microphone
                     hearing them over the assistant: one tap, the voice stops
                     and the mic opens. The automatic barge-in (useVoiceChat)
                     runs on desktop only, and only on words it is sure of. */}
-                {voice.speaking ? (
-                  <button type="button" className="dlg-voice-bar-stop" onClick={voice.interrupt}>{t.voiceInterrupt}</button>
+                {/* One request per tap (9 Dec 2026): after a request the mic waits
+                    for this, or for the mic button, before it records again. */}
+                {voice.speaking || (voice.parked && !voice.listening) ? (
+                  <button type="button" className="dlg-voice-bar-stop" onClick={voice.talk}>{t.voiceInterrupt}</button>
                 ) : null}
                 <button type="button" className="dlg-voice-bar-stop" onClick={voice.toggle}>{t.voiceStop}</button>
               </div>
@@ -3776,9 +3780,9 @@ export function Experience({
                 <button
                   type="button"
                   className={`dlg-mic${voice.active ? " is-on" : ""}${voice.listening ? " is-listening" : ""}${voice.speaking ? " is-speaking" : ""}`}
-                  onClick={voice.toggle}
-                  aria-label={voice.active ? t.voiceStop : t.voiceStart}
-                  title={voice.active ? t.voiceOn : t.voiceStart}
+                  onClick={voice.talk}
+                  aria-label={voice.active && !voice.parked ? t.voiceStop : t.voiceStart}
+                  title={voice.active && !voice.parked ? t.voiceOn : t.voiceStart}
                 >
                   <Orb size={36} />
                 </button>

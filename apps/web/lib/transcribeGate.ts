@@ -90,3 +90,27 @@ export function judge(text: string, logprobs: TokenLogprob[] | undefined | null,
   if (c.avg < ECHO_AVG && echoesVocabulary(t, locale)) return { accept: false, reason: "vocabulary-echo", confidence: c };
   return { accept: true, reason: null, confidence: c };
 }
+
+/**
+ * A TRANSCRIPT STUCK ON ONE WORD IS NOT SPEECH (9 December 2026).
+ *
+ * Production, 7 December: room chatter near a laptop came back as "صندوق"
+ * forty-odd times in a row, was sent as the customer's message, and Mira
+ * dropped the renewal she was on to ask whether they wanted to renew or rent.
+ * A transcriber that loses the signal repeats itself; a person does not say
+ * one word five times running, nor make most of a long sentence one word.
+ * EchoNova returns no confidences, so this is checked on every engine.
+ */
+export function looping(text: string): boolean {
+  const words = (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  if (words.length < 6) return false;
+  let run = 1;
+  for (let i = 1; i < words.length; i++) {
+    run = words[i] === words[i - 1] ? run + 1 : 1;
+    if (run >= 5) return true;
+  }
+  const counts = new Map<string, number>();
+  for (const w of words) counts.set(w, (counts.get(w) ?? 0) + 1);
+  const top = Math.max(...counts.values());
+  return words.length >= 10 && top / words.length >= 0.4;
+}

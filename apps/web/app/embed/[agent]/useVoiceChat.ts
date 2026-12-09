@@ -529,6 +529,23 @@ export function useVoiceChat(opts: {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
+  /**
+   * ONE REQUEST PER TAP (9 December 2026).
+   *
+   * Emirates Post, testing on a laptop: after Mira answered, the microphone
+   * opened again by itself, recorded the people talking nearby, and sent it as
+   * the customer's next message. Voice now takes one request per tap: once a
+   * request is sent (spoken or typed) the microphone is PARKED. Mira still
+   * speaks her reply, nothing is recorded, and nothing is listened for over
+   * her. The customer taps the mic to speak again (`talk`).
+   */
+  const [parked, setParked] = useState(false);
+  const parkedRef = useRef(false);
+  const park = useCallback((on: boolean) => { parkedRef.current = on; setParked(on); }, []);
+  /** "Sorry, I didn't catch that", while it stands. */
+  const [hint, setHint] = useState("");
+  /** The speaking queue, for a line the page says itself; set once enqueue exists. */
+  const sayRef = useRef<(line: string) => void>(() => {});
   /** The host's last refusal, when it gave one. */
   const [hostRefusal, setHostRefusal] = useState<"denied" | "blocked" | "unavailable" | null>(null);
 
@@ -754,7 +771,7 @@ export function useVoiceChat(opts: {
   // One utterance: record it while the recogniser transcribes alongside (as a
   // fallback), and end it when the meter above hears the customer stop.
   const listenOnce = useCallback(() => {
-    if (!activeRef.current || speakingRef.current || streamingRef.current || busyRef.current || !micRef.current) return;
+    if (!activeRef.current || parkedRef.current || speakingRef.current || streamingRef.current || busyRef.current || !micRef.current) return;
     // May be undefined — a host without a recogniser still records, still has
     // its turn ended by the meter, and is still transcribed by the server.
     const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -820,6 +837,7 @@ export function useVoiceChat(opts: {
       }
       let text = "";
       let tentative = "";
+      let rejected = "";
       if (blob && blob.size > 1400) {
         try {
           const upload = (await toWav16k(blob)) ?? blob;
@@ -828,6 +846,7 @@ export function useVoiceChat(opts: {
             const j = await r.json();
             text = (j?.text ?? "").trim();
             tentative = (j?.tentative ?? "").trim();
+            rejected = String(j?.rejected ?? "");
           }
         } catch { /* fall back below */ }
       }
@@ -844,12 +863,26 @@ export function useVoiceChat(opts: {
        * browser's. Silence is still caught above (heardNothing).
        */
       const someoneSpoke = end !== "no-speech" || !!fallback.trim() || !!interim.trim();
+      /**
+       * UNCLEAR IS ASKED AGAIN, NOT SENT (9 December 2026). A transcript stuck
+       * on one word ("صندوق صندوق صندوق…") was sent, and Mira dropped the
+       * renewal she was on. Nothing goes to the agent, so the step stands; the
+       * customer is asked to say it again and the microphone stays open.
+       */
+      if (rejected === "repetition") {
+        busyRef.current = false;
+        const again = localeRef.current === "ar" ? "عذراً، لم أفهم ذلك. هل يمكنك إعادته؟" : "Sorry, I didn't catch that. Could you say it again?";
+        setHint(again);
+        sayRef.current(again);
+        if (activeRef.current && !speakingRef.current && !streamingRef.current) listenOnce();
+        return;
+      }
       if (!text && tentative && someoneSpoke) text = tentative;
       // Graceful fallback to on-device recognition: what it finalised, then
       // what it had merely heard.
       if (!text) text = fallback || interim;
       busyRef.current = false;
-      if (text) sendRef.current(text);
+      if (text) { setHint(""); park(true); sendRef.current(text); }
       // If nothing was sent, keep listening; otherwise the effect resumes after the reply.
       if (!text && activeRef.current && !speakingRef.current && !streamingRef.current) listenOnce();
     };
@@ -903,7 +936,7 @@ export function useVoiceChat(opts: {
     setListening(true);
     arm();
     if (!recRef.current && !metered) { busyRef.current = false; finished = true; cancelUtteranceRef.current = null; setListening(false); }
-  }, [locale, startMeter]);
+  }, [locale, startMeter, park]);
 
   /** Whatever is playing or about to: stopped. The queue is the caller's. */
   const stopPlayback = useCallback(() => {
@@ -944,7 +977,7 @@ export function useVoiceChat(opts: {
 
   /** The barge-in recogniser, on: it listens for the customer while the assistant speaks. */
   const startBargeListener = useCallback(() => {
-    if (bargeRecRef.current || !speakingRef.current || !activeRef.current || !autoBargeIn()) return;
+    if (bargeRecRef.current || parkedRef.current || !speakingRef.current || !activeRef.current || !autoBargeIn()) return;
     const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return;
     let rec: any;
@@ -1162,11 +1195,12 @@ export function useVoiceChat(opts: {
       setSpeaking(true);
       bargeHitsRef.current = 0;
       cursorRef.current = 0;
-      if (autoBargeIn()) startNearMeter();
+      if (autoBargeIn() && !parkedRef.current) startNearMeter();
       startBargeListener();
     }
     void pump();
   }, [stopRecognition, startBargeListener, startNearMeter, pump]);
+  sayRef.current = (line: string) => enqueue(forSpeech(line, localeRef.current === "ar" ? "ar" : "en"));
 
   const cleanup = useCallback(() => {
     stopRecognition();
@@ -1193,6 +1227,8 @@ export function useVoiceChat(opts: {
     activeRef.current = true;
     setActive(true);
     setError("");
+    setHint("");
+    park(false);
     spokenRef.current = messages.length - 1;
     segRef.current = { idx: -1, consumed: 0, acked: false, muted: false };
     // Unlock audio output on this user gesture so streamed replies can play.
@@ -1237,7 +1273,20 @@ export function useVoiceChat(opts: {
       setError("Microphone access is needed. Allow it and try again.");
       // keep active so the error stays visible; user taps Turn off
     }
-  }, [supported, messages.length, cleanup, listenOnce, locale, audioContext]);
+  }, [supported, messages.length, cleanup, listenOnce, locale, audioContext, park]);
+
+  /**
+   * The mic button: one tap, one request. Off → voice on and record. Parked →
+   * record the next request (cutting Mira short if she is still speaking).
+   * Recording → voice off, as before.
+   */
+  const talk = useCallback(() => {
+    if (!activeRef.current) { void toggle(); return; }
+    if (!parkedRef.current && (recRef.current || busyRef.current)) { void toggle(); return; }
+    park(false);
+    if (speakingRef.current) { interrupt(); return; }
+    if (micRef.current) listenOnce();
+  }, [toggle, interrupt, listenOnce, park]);
 
   /**
    * THE REPLY, SPOKEN AS IT ARRIVES.
@@ -1262,6 +1311,9 @@ export function useVoiceChat(opts: {
       if (segRef.current.idx !== idx) {
         segRef.current = { idx, consumed: 0, acked: false, muted: false };
         flushedRef.current = false;
+        // A reply has begun, so a request was sent: typed or spoken, the
+        // microphone waits for a tap from here (see `parked`).
+        park(true);
       }
       const seg = segRef.current;
       if (seg.muted || last.pulse) return;
@@ -1296,7 +1348,7 @@ export function useVoiceChat(opts: {
     } else if (!speakingRef.current && !busyRef.current && micRef.current) {
       listenOnce();
     }
-  }, [active, streaming, messages, toolStatus, locale, enqueue, maybeFinish, listenOnce, stopRecognition]);
+  }, [active, streaming, messages, toolStatus, locale, enqueue, maybeFinish, listenOnce, stopRecognition, park]);
 
   // Resume watchdog: never leave the mic stranded. If nothing is happening (not
   // speaking, thinking, or capturing), reopen it. A backstop for any missed
@@ -1334,5 +1386,5 @@ export function useVoiceChat(opts: {
     audioCtxRef.current = null;
   }, [cleanup]);
 
-  return { supported, active, connecting: false, listening, speaking, error, toggle, interrupt };
+  return { supported, active, connecting: false, listening, speaking, error, toggle, interrupt, talk, parked, hint };
 }

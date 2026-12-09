@@ -310,6 +310,27 @@ export function insertSelectionRows(block: string, facts: SummaryFacts, locale?:
   return OPEN + next + block.slice(close.index);
 }
 
+/**
+ * A CARD THAT IS NOT THE RENTAL'S IS LEFT AS WRITTEN (9 December 2026).
+ *
+ * Production, 7 December: a customer with a new rental under way (box 2862,
+ * AED 370) asked to renew a friend's box, 72002. The renewal card came out
+ * with "PO Box: 2862" added under it and its AED 300 footed at AED 370, the
+ * rental's charge. Every summary card was being treated as the rental's.
+ * The same thing put the box, the branch and the registration fee onto
+ * "Your contact details" and onto a representative's ID card.
+ *
+ * So the rental's facts and figures go only on a card about the rental. A
+ * renewal card says so: its title, or a current and a new expiry. A details
+ * card says so in its title.
+ */
+const RENEWAL_CARD = /^[ \t]*title:[^\n]*(?:renew|تجديد)|^[ \t]*-[ \t]+[^\n:]*(?:current expiry|new expiry|الانتهاء الحالي|تاريخ الانتهاء الجديد|الانتهاء الجديد)[^\n:]*:/im;
+const DETAILS_CARD = /^[ \t]*title:[^\n]*(?:contact|representative|agent details|authori[sz]ed agent|your details|emirates id|بيانات التواصل|معلومات التواصل|المندوب|الممثل|الهوية)/im;
+
+export function isRentalCard(block: string): boolean {
+  return !RENEWAL_CARD.test(block) && !DETAILS_CARD.test(block);
+}
+
 export function summaryFeeGuard(
   fee: () => number | null,
   /**
@@ -365,6 +386,13 @@ export function summaryFeeGuard(
       const end = OPEN.length + close.index + close[0].length;
       const trailing = close[1] ?? "";
       const block = buf.slice(0, end - trailing.length);
+      if (!isRentalCard(block)) {
+        const url = receipt();
+        out += (url ? insertReceiptRow(block, url, locale) : block) + trailing;
+        buf = buf.slice(end);
+        mode = "pass";
+        continue;
+      }
       const amount = fee();
       let fixed = amount !== null && Number.isFinite(amount) ? insertRegistrationFee(block, amount) : block;
       // The purchase itself, before anything priced.

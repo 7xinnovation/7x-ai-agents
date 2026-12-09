@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { log } from "@/lib/logger";
-import { judge, vocabularyPrompt } from "@/lib/transcribeGate";
+import { judge, looping, vocabularyPrompt } from "@/lib/transcribeGate";
 import { echonovaTranscribe } from "@/lib/echonovaStt";
 
 export const runtime = "nodejs";
@@ -51,6 +51,10 @@ export async function POST(req: NextRequest) {
   if (ECHONOVA_KEY && (process.env.VOICE_STT_ENGINE ?? "echonova").trim().toLowerCase() !== "azure") {
     const heard = await echonovaTranscribe(buf, contentType, ECHONOVA_KEY);
     if (typeof heard !== "string") {
+      if (looping(heard.text)) {
+        log.info("voice_transcribe_rejected", { reason: "repetition", locale, bytes: buf.byteLength, engine: "echonova", text: heard.text.slice(0, 80) });
+        return NextResponse.json({ text: "", rejected: "repetition" }, { headers: { "X-Transcribe-Engine": "echonova", "X-Transcribe-Rejected": "repetition" } });
+      }
       return NextResponse.json({ text: heard.text }, { headers: { "X-Transcribe-Engine": "echonova", ...(heard.language ? { "X-Transcribe-Language": heard.language } : {}) } });
     }
     log.error("voice_transcribe_failed", new Error(heard), { engine: "echonova", bytes: buf.byteLength, contentType });
@@ -77,6 +81,10 @@ export async function POST(req: NextRequest) {
     }
     const j = (await res.json()) as { text?: string; logprobs?: Array<{ token?: string; logprob?: number }> };
     const text = (j.text ?? "").trim();
+    if (looping(text)) {
+      log.info("voice_transcribe_rejected", { reason: "repetition", locale, bytes: buf.byteLength, engine: "azure", text: text.slice(0, 80) });
+      return NextResponse.json({ text: "", rejected: "repetition" }, { headers: { "X-Transcribe-Engine": "azure", "X-Transcribe-Rejected": "repetition" } });
+    }
     const v = judge(text, j.logprobs, locale);
     const headers: Record<string, string> = {};
     if (v.confidence) headers["X-Transcribe-Confidence"] = `avg=${v.confidence.avg.toFixed(3)};min=${v.confidence.min.toFixed(3)};tokens=${v.confidence.tokens}`;

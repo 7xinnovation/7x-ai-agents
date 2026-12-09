@@ -94,7 +94,7 @@ console.log("\nThe wiring");
 {
   const hook = src("../app/embed/[agent]/useVoiceChat.ts");
   check("the barge-in needs words AND a speaker near the microphone", /heardTheCustomer\(heard, spokenTextRef\.current\) && \(nearRef\.current \? nearRef\.current\(\) : true\)/.test(hook));
-  check("the near meter runs only while she speaks, and stops with the listener", /if \(autoBargeIn\(\)\) startNearMeter\(\);/.test(hook) && /const stopBargeListener = useCallback\(\(\) => \{\s*nearStopRef\.current\?\.\(\);/.test(hook));
+  check("the near meter runs only while she speaks, and stops with the listener", /if \(autoBargeIn\(\) && !parkedRef\.current\) startNearMeter\(\);/.test(hook) && /const stopBargeListener = useCallback\(\(\) => \{\s*nearStopRef\.current\?\.\(\);/.test(hook));
   check("automatic gain is off and voice isolation asked for", /autoGainControl: false, voiceIsolation: true/.test(hook));
   check("the microphone reopens a beat after her last word", /REOPEN_MS = 300/.test(hook) && /setTimeout\(listenOnce, REOPEN_MS\)/.test(hook));
   check("the transcriber is told the conversation's language", /\/api\/nxn\/voice\/transcribe\?lang=\$\{localeRef\.current === "ar" \? "ar" : "en"\}/.test(hook));
@@ -105,7 +105,7 @@ console.log("\nThe wiring");
     // 3 Dec 2026: "PO boxes" was rejected and the browser's English-only recogniser shown instead ("fear boxes").
     const hook = readFileSync(new URL("../app/embed/[agent]/useVoiceChat.ts", import.meta.url), "utf8");
     check("a rejected transcript still carries what was heard, for the page to prefer over the browser's guess", /tentative = \(j\?\.tentative \?\? ""\)\.trim\(\)/.test(hook));
-    check("...used only when the customer did speak, and before the on-device fallback", /const someoneSpoke = end !== "no-speech" \|\| !!fallback\.trim\(\) \|\| !!interim\.trim\(\);\s*\n\s*if \(!text && tentative && someoneSpoke\) text = tentative;[\s\S]{0,200}if \(!text\) text = fallback \|\| interim;/.test(hook));
+    check("...used only when the customer did speak, and before the on-device fallback", /const someoneSpoke = end !== "no-speech" \|\| !!fallback\.trim\(\) \|\| !!interim\.trim\(\);\s*\n\s*[\s\S]{0,900}?if \(!text && tentative && someoneSpoke\) text = tentative;[\s\S]{0,200}if \(!text\) text = fallback \|\| interim;/.test(hook));
     check("silence is still never sent", /const heardNothing = end === "no-speech" && !fallback\.trim\(\) && !interim\.trim\(\);/.test(hook));
   }
   check("the scores travel back for calibration", /X-Transcribe-Confidence/.test(route));
