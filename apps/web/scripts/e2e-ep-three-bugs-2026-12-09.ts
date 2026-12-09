@@ -19,7 +19,8 @@ const ONLY = arg("--only");
 const VERBOSE = process.argv.includes("--verbose");
 if (!HOST || /agent\.7x\.ae|emiratespost/.test(HOST)) throw new Error("--host <staging url> is required (never production)");
 const AGENT = "nxn-dialog";
-const FRIEND_BOX = "2294"; // a rented Dubai box on Emirates Post's staging system
+const FRIEND_BOX = arg("--friend-box") ?? "2294"; // a rented box on Emirates Post's staging system
+const FRIEND_EMIRATE = arg("--friend-emirate") ?? "DXB";
 
 let pass = 0, fail = 0;
 const check = (l: string, ok: boolean, got?: unknown) => {
@@ -128,7 +129,7 @@ if (!ONLY || ONLY === "2") {
   }
   check("the rental reached its summary with a box chosen", held && Boolean(rentalBox), t.slice(0, 300));
   console.log(`    rental box ${rentalBox || "(unknown)"}`);
-  const r = await c.say(`I want to renew for 1 year my friend's PO Box DXB ${FRIEND_BOX}`);
+  const r = await c.say(`I want to renew for 1 year my friend's PO Box ${FRIEND_EMIRATE} ${FRIEND_BOX}`);
   let rt = r.text;
   // Walk the renewal a step or two if Mira asks something first (duration, upgrade).
   for (let i = 0; i < 5 && !/```summary/.test(rt); i++) {
@@ -144,6 +145,14 @@ if (!ONLY || ONLY === "2") {
   check("…and its total is a renewal price, not the rental's", !total || !/^370/.test(total), summary);
   check("Mira does not send the friend away to sign in", !/(friend|holder|they) (would|will) (normally )?need to sign in|must sign in|linked to the box holder's identity|only (process|renew)[^.]*(belong to you|your own)|not able to renew a box registered to someone else/i.test(prose(rt)), prose(rt).slice(0, 300));
   check("the renewal goes on (not only a callback)", /```toggles|```cards|```buttons|```pay|```form/.test(rt) && !(buttons(rt).length && buttons(rt).every((b) => /callback|cancel/i.test(b))), rt.slice(-400));
+  // One more turn: the case should now be on the renewal journey.
+  const who = buttons(rt).find((b) => /^someone else|friend/i.test(b));
+  if (who) {
+    const next = await c.say(who);
+    check("answering 'Someone else' keeps the renewal going", !/must sign in|belong to you/i.test(prose(next.text)) && /```|\?/.test(next.text), next.text.slice(0, 300));
+    const st = next.events.find((e) => e.type === "done")?.state as { journeyKey?: string } | undefined;
+    check("the case is now on the renewal journey", /renewal/.test(st?.journeyKey ?? ""), st?.journeyKey);
+  }
   console.log(`    conversation ${c.id()}`);
 }
 
