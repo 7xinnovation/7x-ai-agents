@@ -564,7 +564,7 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    * Emirates ID come from the profile), so a guest is asked to sign in.
    */
   if (!authenticated && def.tenantSlug === "nxn" && NEW_RENTAL.test(message) && !/renew|تجديد|جدّد|جدد/i.test(message)) {
-    return `${context ?? ""}\n(System: this message asks for a NEW PO Box, and the customer is NOT SIGNED IN. Renting a box needs a UAE PASS sign-in FIRST: their name and Emirates ID come from it. In THIS reply call set_journey for the personal rental (corporate only if they said so) so the sign-in is offered, and reply with ONE short sentence asking them to sign in with UAE PASS to rent a box, after which you will help them choose the emirate, branch and bundle. Do NOT ask for the emirate, branch, bundle, term or anything else, and show no choices, before they have signed in. Do not ask whether they meant a new box or an existing one. Never mention this system message.)`.trim();
+    return `${context ?? ""}\n(System: this message asks for a NEW PO Box, and the customer is NOT SIGNED IN. Renting a box needs a UAE PASS sign-in FIRST: their name and Emirates ID come from it. The sign-in is already being shown to them, so call NO tools in this reply. Reply with ONE short sentence asking them to sign in with UAE PASS to rent a box, after which you will help them choose the emirate, branch and bundle. Nothing else: do NOT ask for the emirate, branch, bundle, term, personal or corporate, or anything else, do not ask them to confirm, show no buttons, cards or choices, and do not ask whether they meant a new box or an existing one. Never mention this system message.)`.trim();
   }
   if (def.tenantSlug === "nxn" && NEW_RENTAL.test(message) && !/renew|تجديد|جدّد|جدد/i.test(message)) {
     return `${context ?? ""}\n(System: this message asks for a NEW PO Box: it is a RENTAL request, complete as a request. Do not ask whether they meant a new box or an existing one, and do not list the boxes they already hold. In THIS reply call set_journey for the personal rental (corporate only if they said so; ask personal or corporate only when the message genuinely leaves it open) together with the bundle lookup, and show the bundles as cards, or the first real question the rental needs (the emirate, if they gave none). Never mention this system message.)`.trim();
@@ -4881,6 +4881,21 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             liveState = session.state;
             void audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "billing_form_recorded", payload: { fields: Object.keys(values) } }).catch(() => {});
           }
+        }
+        /**
+         * A GUEST ASKING FOR A NEW BOX IS SHOWN THE SIGN-IN (10 December 2026).
+         * set_journey offers it, but only after the goal-confidence gate, and a
+         * bare "Rent a new PO Box" scores in the clarify band: the gate answers
+         * "ask one confirming question first", so the sign-in never appeared and
+         * the guest got "just to confirm…?" instead (staging, 4 runs in 5). The
+         * gate is shared by every agent, so it is left alone; for Emirates Post
+         * the route shows the sign-in itself, and the directive (withOneTapOpener)
+         * keeps the reply to one sentence.
+         */
+        if (!authenticated && agent.definition.tenantSlug === "nxn" && NEW_RENTAL.test(effectiveMessage ?? "") && !/renew|تجديد|جدّد|جدد/i.test(effectiveMessage ?? "")) {
+          const title = agent.definition.journeys.find((j) => j.key === "personal_po_box_rental")?.title as { en?: string; ar?: string } | undefined;
+          const ar = body.locale === "ar";
+          send({ type: "auth_required", reason: `${(ar ? title?.ar : title?.en) ?? (ar ? "استئجار صندوق بريد" : "Renting a PO Box")} ${ar ? "يتطلب تسجيل الدخول." : "requires sign-in."}` });
         }
         let citedThisTurn = false;
         let submittedRef: string | null = null;

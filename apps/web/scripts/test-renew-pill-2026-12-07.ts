@@ -40,6 +40,7 @@ check("the intent gate scores the message the model acts on", /classifyIntent\(a
 {
   const g = route.indexOf("if (!authenticated && def.tenantSlug === \"nxn\" && NEW_RENTAL.test(message)");
   const s = route.indexOf("if (def.tenantSlug === \"nxn\" && NEW_RENTAL.test(message)");
-  check("a guest asking for a new box is asked to sign in first, before any emirate (prod 10 Dec)", g !== -1 && g < s && /NOT SIGNED IN[\s\S]{0,400}Do NOT ask for the emirate/.test(route.slice(g, s)));
+  check("a guest asking for a new box is asked to sign in first, before any emirate (prod 10 Dec)", g !== -1 && g < s && /NOT SIGNED IN[\s\S]{0,500}do NOT ask for the emirate/.test(route.slice(g, s)));
+  check("…and the route shows that guest the sign-in itself (the confidence gate would ask \"just to confirm\" first)", /if \(!authenticated && agent\.definition\.tenantSlug === "nxn" && NEW_RENTAL\.test\(effectiveMessage[\s\S]{0,400}type: "auth_required"/.test(route));
 }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
