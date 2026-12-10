@@ -555,7 +555,17 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    * rent a new PO Box, or did you want to do something with an existing box?"
    * about one time in three, the confirmation the prompt forbids. The request
    * is complete, so the rental starts in the same reply.
+   *
+   * A GUEST SIGNS IN FIRST (10 December 2026, production). A signed-in message
+   * never reaches this point (the rule above returns first), so the directive
+   * below was read by guests only, and its "the first real question … the
+   * emirate" had a guest choosing an emirate before any sign-in. Renting needs
+   * UAE PASS before anything else (the journey is sign-in only; the name and
+   * Emirates ID come from the profile), so a guest is asked to sign in.
    */
+  if (!authenticated && def.tenantSlug === "nxn" && NEW_RENTAL.test(message) && !/renew|تجديد|جدّد|جدد/i.test(message)) {
+    return `${context ?? ""}\n(System: this message asks for a NEW PO Box, and the customer is NOT SIGNED IN. Renting a box needs a UAE PASS sign-in FIRST: their name and Emirates ID come from it. In THIS reply call set_journey for the personal rental (corporate only if they said so) so the sign-in is offered, and reply with ONE short sentence asking them to sign in with UAE PASS to rent a box, after which you will help them choose the emirate, branch and bundle. Do NOT ask for the emirate, branch, bundle, term or anything else, and show no choices, before they have signed in. Do not ask whether they meant a new box or an existing one. Never mention this system message.)`.trim();
+  }
   if (def.tenantSlug === "nxn" && NEW_RENTAL.test(message) && !/renew|تجديد|جدّد|جدد/i.test(message)) {
     return `${context ?? ""}\n(System: this message asks for a NEW PO Box: it is a RENTAL request, complete as a request. Do not ask whether they meant a new box or an existing one, and do not list the boxes they already hold. In THIS reply call set_journey for the personal rental (corporate only if they said so; ask personal or corporate only when the message genuinely leaves it open) together with the bundle lookup, and show the bundles as cards, or the first real question the rental needs (the emirate, if they gave none). Never mention this system message.)`.trim();
   }

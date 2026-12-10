@@ -37,4 +37,9 @@ check("a settled payment with no journey on the case but an order on file still 
 check("a guest's \"Yes, that's me\" records one year before the model runs, so no duration menu is asked for", /IDENTITY_YES\.test\(body\.userMessage\)/.test(route) && /renewal_period: "1_YEAR"/.test(route));
 check("…and still stores what the customer typed", /appendMessage\(session\.conversationId, "user", body\.userMessage\)/.test(route));
 check("the intent gate scores the message the model acts on", /classifyIntent\(agent\.definition, effectiveMessage \?\? body\.userMessage/.test(route));
+{
+  const g = route.indexOf("if (!authenticated && def.tenantSlug === \"nxn\" && NEW_RENTAL.test(message)");
+  const s = route.indexOf("if (def.tenantSlug === \"nxn\" && NEW_RENTAL.test(message)");
+  check("a guest asking for a new box is asked to sign in first, before any emirate (prod 10 Dec)", g !== -1 && g < s && /NOT SIGNED IN[\s\S]{0,400}Do NOT ask for the emirate/.test(route.slice(g, s)));
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
