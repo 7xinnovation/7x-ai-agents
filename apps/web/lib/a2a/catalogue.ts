@@ -53,7 +53,7 @@ export const SANDBOX_PERSONAS: SandboxPersona[] = [
     id: "ahmed-al-mansoori",
     label: "Ahmed Al Mansoori",
     description:
-      "A signed-in customer (UAE PASS) with two PO Boxes on file: 50500 in Dubai (MyHome, AED 695 a year, auto-renewal off) and 33417 in Abu Dhabi (MyBox, AED 300 a year, expired, auto-renewal on, a saved card). Use this persona to renew, to manage a box, or to rent a new one as an existing customer.",
+      "A signed-in customer (UAE PASS) with two PO Boxes on file: 50500 in Dubai (MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off) and 33417 in Abu Dhabi (MyBox, AED 300 a year, expired 20 days ago so still within the grace period, auto-renewal on, a saved card). The expiry dates move with the calendar, so these two cases hold on any day. Use this persona to renew, to manage a box, or to rent a new one as an existing customer.",
     signedIn: true,
   },
   {

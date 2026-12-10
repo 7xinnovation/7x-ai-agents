@@ -5,7 +5,7 @@
  * which Emirates Post's response has and the test persona's did not.
  *   npx tsx scripts/test-mock-renewal-bundle-2026-12-07.ts
  */
-import { simulateNxnMockOp } from "../lib/mockPersona";
+import { simulateNxnMockOp, MOCK_PERSONA_BOXES } from "../lib/mockPersona";
 import { correctPricingInputs } from "../lib/integrations";
 let ok = 0, bad = 0;
 const check = (n: string, c: boolean, got?: unknown) => { if (c) ok++; else bad++; console.log(`  ${c ? "ok  " : "FAIL"} ${n}${c || got === undefined ? "" : " — " + JSON.stringify(got)}`); };
@@ -18,7 +18,7 @@ const iso = r.match(/"currentExpiryDate"\s*:\s*"(\d{4}-\d{2}-\d{2})/)?.[1];
 const bundle = r.match(/"bundle"\s*:\s*"([^"]+)"/)?.[1];
 check("carries poBoxSubscriptionDetails.bundle", /"poBoxSubscriptionDetails"/.test(r) && !!bundle, bundle);
 check("33417 reads as MyBox", /mybox/i.test(bundle ?? ""), bundle);
-check("33417 keeps its real expiry (03-02-2026)", iso === "2026-02-03", iso);
+check("33417 keeps its real expiry (relative to today since 10 Dec 2026)", iso === MOCK_PERSONA_BOXES[1]!.expiryIso, iso);
 
 console.log("\nPricing asked with the wrong bundle, as in S5.2");
 const asked = { body: { boxNumber: "33417", emirateCode: "AUH", newBundleId: "MYHOME3", isBundleChanged: false, expiryDate: "2027-02-03T00:00:00" } };

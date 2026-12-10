@@ -723,8 +723,8 @@ export default function DocsPage() {
                   <code>ahmed-al-mansoori</code>
                 </td>
                 <td>
-                  Signed in via UAE PASS. Emirates ID on file. Two PO Boxes: <strong>50500</strong> in Dubai (MyHome, AED 695 a year, auto-renewal off) and <strong>33417</strong> in Abu Dhabi (MyBox, AED 300 a
-                  year, expired, auto-renewal on, a saved card). Use for renewals, management and a new rental as an existing customer.
+                  Signed in via UAE PASS. Emirates ID on file. Two PO Boxes: <strong>50500</strong> in Dubai (MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off) and <strong>33417</strong> in Abu Dhabi (MyBox, AED 300 a
+                  year, expired 20 days ago and still within the grace period, auto-renewal on, a saved card). The expiry dates are relative to today, so both cases hold whenever you test. Use for renewals, management and a new rental as an existing customer.
                 </td>
               </tr>
               <tr>

@@ -22,20 +22,52 @@ export interface MockBox {
   branch: string;
   bundle: string;
   rate: string; // standard published annual rate
-  expiry: string;
-  expiryIso: string; // same date, ISO — drives the simulated renewal details
+  /** Days from today (Dubai) to the box's expiry; negative = already expired. */
+  expiryOffsetDays: number;
+  /** "09 Jan 2027", worked out from expiryOffsetDays on every read. */
+  readonly expiry: string;
+  /** Same date, ISO — drives the simulated renewal details. */
+  readonly expiryIso: string;
   autoRenew: boolean;
   savedCard?: string;
 }
 
-// Two boxes on purpose: one active with auto-renewal OFF + no saved card
-// (exercises the full renewal + save-card/auto-renew consent path), and one
-// EXPIRED (Feb) with auto-renewal ON + a saved card (exercises the "already set
-// to auto-renew" shortcut FB-1168 AND the grace-period expiry calculation
-// FB-1427 — an expired box must still get a full year of renewal).
+/**
+ * The boxes' expiries are RELATIVE TO TODAY (10 Dec 2026). They used to be fixed
+ * dates (19 Aug 2026 and 03 Feb 2026), and by December both boxes had expired:
+ * the "active box, renewal due" case PMO's team tests through the A2A sandbox
+ * was gone, and the "expired" box sat ten months past its expiry. Offsets keep
+ * the two cases what they were written to be, whatever the date.
+ */
+function dubaiToday(): Date {
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Date(`${ymd}T00:00:00Z`);
+}
+export function mockExpiryIso(offsetDays: number): string {
+  const d = dubaiToday();
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+function mockExpiryLabel(offsetDays: number): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${mockExpiryIso(offsetDays)}T00:00:00Z`));
+}
+function mockBox(b: Omit<MockBox, "expiry" | "expiryIso">): MockBox {
+  return {
+    ...b,
+    get expiry() { return mockExpiryLabel(b.expiryOffsetDays); },
+    get expiryIso() { return mockExpiryIso(b.expiryOffsetDays); },
+  };
+}
+
+// Two boxes on purpose: one ACTIVE, due for renewal in about a month, with
+// auto-renewal OFF + no saved card (exercises the full renewal +
+// save-card/auto-renew consent path), and one recently EXPIRED (within the grace
+// period) with auto-renewal ON + a saved card (exercises the "already set to
+// auto-renew" shortcut FB-1168 AND the grace-period expiry calculation FB-1427 —
+// an expired box must still get a full year of renewal).
 export const MOCK_PERSONA_BOXES: MockBox[] = [
-  { box: "50500", emirate: "Dubai", branch: "Al Barsha Post Office", bundle: "MyHome", rate: "AED 695 / year", expiry: "19 Aug 2026", expiryIso: "2026-08-19", autoRenew: false },
-  { box: "33417", emirate: "Abu Dhabi", branch: "Khalidiya Post Office", bundle: "MyBox", rate: "AED 300 / year", expiry: "03 Feb 2026", expiryIso: "2026-02-03", autoRenew: true, savedCard: "Visa ending 4242" },
+  mockBox({ box: "50500", emirate: "Dubai", branch: "Al Barsha Post Office", bundle: "MyHome", rate: "AED 695 / year", expiryOffsetDays: 30, autoRenew: false }),
+  mockBox({ box: "33417", emirate: "Abu Dhabi", branch: "Khalidiya Post Office", bundle: "MyBox", rate: "AED 300 / year", expiryOffsetDays: -20, autoRenew: true, savedCard: "Visa ending 4242" }),
 ];
 
 /**
@@ -79,7 +111,11 @@ export function mockPersonaContext(autoRenew?: Record<string, boolean>): string 
  * Everything else still hits the real API. Keyed to the mock persona only — a
  * real customer never gets simulated data.
  */
-const MOCK_BASE_YEAR = 2026; // the mock boxes' current expiry year (see MOCK_PERSONA_BOXES)
+/** The current expiry year of the persona box on this bundle (box 50500's when none matches). */
+function mockBaseYear(bundleId = ""): number {
+  const b = (bundleId && MOCK_PERSONA_BOXES.find((x) => bundleIdFor(x) === bundleId || rateForBundleId(bundleId) === annualRateFor(x))) || MOCK_PERSONA_BOXES[0]!;
+  return parseInt(b.expiryIso.slice(0, 4), 10);
+}
 
 function mockBoxByNumber(box: string): MockBox | undefined {
   return MOCK_PERSONA_BOXES.find((b) => b.box === String(box ?? "").trim());
@@ -382,7 +418,7 @@ export async function simulateNxnMockOp(
     const reqBox = String(inp.BoxNumber ?? inp.boxNumber ?? "").trim();
     const matched = mockBoxByNumber(reqBox);
     const b = matched ?? MOCK_PERSONA_BOXES[0]!;
-    const currentExpiry = matched ? matched.expiryIso : `${MOCK_BASE_YEAR}-08-19`;
+    const currentExpiry = b.expiryIso;
     return ok({
       success: true, simulated: true,
       payload: {
@@ -416,7 +452,8 @@ export async function simulateNxnMockOp(
     const bundleId = String(body.newBundleId ?? body.NewBundleId ?? body.bundleId ?? "");
     const expiryDate = String(body.expiryDate ?? body.ExpiryDate ?? "");
     const yr = parseInt((expiryDate.match(/(\d{4})/) ?? [])[1] ?? "0", 10);
-    const years = Math.min(Math.max(yr > MOCK_BASE_YEAR ? yr - MOCK_BASE_YEAR : 1, 1), 10);
+    const baseYear = mockBaseYear(bundleId);
+    const years = Math.min(Math.max(yr > baseYear ? yr - baseYear : 1, 1), 10);
     const rate = rateForBundleId(bundleId);
     const total = rate * years;
     return ok({
