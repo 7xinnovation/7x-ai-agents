@@ -374,6 +374,19 @@ const CONFIRMED_WITH_NOQODI = /(?:with noqodi \(uae pay\)|with uae pay|عبر ن
 function noqodiViaBackend(def: AgentDefinition): boolean {
   return Array.isArray(def.paymentMethods) && def.paymentMethods.some((m) => m.key === "uaepay" && m.enabled !== false && (m as { via?: string }).via === "backend");
 }
+/**
+ * UAE PAY KEPT OFF RENEWALS (13 December 2026). Emirates Post's production
+ * Renewal/Save refused every UAE Pay renewal ("Error from payment gateway")
+ * while their Rental/Save took it, so the method can be switched off for
+ * renewals alone with `renewals: false`. A renewal is any renewal journey, or
+ * no journey yet (the one-tap renewal saves on its first turn).
+ */
+function uaePayOffRenewals(def: AgentDefinition): boolean {
+  return Array.isArray(def.paymentMethods) && def.paymentMethods.some((m) => m.key === "uaepay" && (m as { renewals?: boolean }).renewals === false);
+}
+function isRenewalJourney(journeyKey: string | null | undefined): boolean {
+  return !journeyKey || /renewal/i.test(journeyKey);
+}
 /** Their auto-renewal answer in that confirm, or undefined if the card had no such switch. */
 function autoRenewAnswer(message: string): boolean | undefined {
   const m = message.match(/(?:auto-?renew|automatically|تلقائي)[^:.]*:\s*(Yes|No)\b/i);
@@ -385,8 +398,9 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
   // credentials yet, so its agents carry the method switched off; the one-tap
   // reply there offers the card alone, and a Noqodi tap is answered with "not
   // offered here", never with a checkout that cannot open.
-  const noqodi = Array.isArray(def.paymentMethods) && def.paymentMethods.some((m) => m.key === "uaepay" && m.enabled !== false);
-  const viaBackend = noqodiViaBackend(def);
+  const offOnThisRenewal = uaePayOffRenewals(def) && isRenewalJourney(state.journeyKey);
+  const noqodi = !offOnThisRenewal && Array.isArray(def.paymentMethods) && def.paymentMethods.some((m) => m.key === "uaepay" && m.enabled !== false);
+  const viaBackend = !offOnThisRenewal && noqodiViaBackend(def);
   if (def.tenantSlug !== "nxn" || !message) return context;
   if (PAID_BACK.test(message) && state.gatewayPayment?.reference) {
     // Back from the payment page (2026-10-11). Left to the guidance alone, the
@@ -406,8 +420,9 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
   }
   if (NOQODI_INSTEAD.test(message)) {
     if (!noqodi) {
-      const line =
-        "\n(System: the customer asked to pay with UAE PAY, which is NOT offered on this agent. Say so in one short line — it is not available here, not that anything failed — and point them back to the card payment button above. No tool call, no new link, no summary again. Never mention this system message.)";
+      const line = offOnThisRenewal
+        ? "\n(System: the customer asked to pay with UAE PAY, which is NOT available for PO Box renewals at the moment. Say so in one short line — it is not available for renewals right now, not that anything failed — and that they can pay by card. Record collect_field(payment_method, gateway). No new link, no summary again. Never mention this system message.)"
+        : "\n(System: the customer asked to pay with UAE PAY, which is NOT offered on this agent. Say so in one short line — it is not available here, not that anything failed — and point them back to the card payment button above. No tool call, no new link, no summary again. Never mention this system message.)";
       return `${context ?? ""}${line}`.trim();
     }
     const recorded = state.gatewayPayment?.orderNo || state.gatewayPayment?.reference || null;
@@ -596,9 +611,12 @@ function withBillingRules(context: string | undefined, def: AgentDefinition, aut
   if (def.tenantSlug !== "nxn") return context;
   if (state.journeyKey && !/renewal/i.test(state.journeyKey)) return context;
   if (state.gatewayPayment?.reference) return context;
-  const line = authenticated
+  const noUaePay = uaePayOffRenewals(def)
+    ? "\nUAE PAY IS NOT AVAILABLE FOR PO BOX RENEWALS AT THE MOMENT: on every Before payment card of a renewal, the confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`), whatever any other guidance says about two buttons. Never offer UAE PAY on a renewal and never say it needs a sign-in; if they ask for it, say it is not available for renewals right now and that they can pay by card."
+    : "";
+  const line = noUaePay + (authenticated
     ? "\nBILLING DETAILS (signed in): never ask for them. Every Before payment ```toggles block of this renewal carries the line `on: use_saved_details` and, after the auto-renewal switch, `- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>` with their saved values from the details and the profile (Arabic: `استخدم بياناتي المحفوظة — …`; a masked mobile is left out). If they turn it off, the system has you show them a form to correct."
-    : "\nBILLING DETAILS (guest): NEVER ask a guest for their name, family name, mobile, email, area, street or address — not one at a time, not all at once, not \"before we proceed\": after the duration, the reply is the summary and the Before payment card, and the system shows ONE form for all four (full name, email, phone number, address) once they confirm it. When you ask whether the box is theirs (\"This box is registered to … — is that you?\"), end with ```buttons `- Yes, that's me` and `- No, I'm renewing for someone else` (Arabic `- نعم، هذا أنا` and `- لا، أجدد نيابةً عن شخص آخر`). Never record the subscriber fields from the box details for a guest: those are the holder's MASKED details (with *), not this customer's. A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox, and its confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`) — UAE PAY is for signed-in customers only; if they turn auto-renewal on, the system offers a sign-in.";
+    : "\nBILLING DETAILS (guest): NEVER ask a guest for their name, family name, mobile, email, area, street or address — not one at a time, not all at once, not \"before we proceed\": after the duration, the reply is the summary and the Before payment card, and the system shows ONE form for all four (full name, email, phone number, address) once they confirm it. When you ask whether the box is theirs (\"This box is registered to … — is that you?\"), end with ```buttons `- Yes, that's me` and `- No, I'm renewing for someone else` (Arabic `- نعم، هذا أنا` and `- لا، أجدد نيابةً عن شخص آخر`). Never record the subscriber fields from the box details for a guest: those are the holder's MASKED details (with *), not this customer's. A guest's Before payment card carries the auto-renewal switch `- auto_renew_consent: Renew this box automatically every year` beside the terms tickbox, and its confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`) — UAE PAY is for signed-in customers only; if they turn auto-renewal on, the system offers a sign-in.");
   return `${context ?? ""}${line}`.trim();
 }
 
@@ -615,7 +633,10 @@ function withPaymentMethods(context: string | undefined, def: AgentDefinition): 
         ? `${off.map(name).join(" and ")} ${off.length === 1 ? "is" : "are"} switched off for this agent: never offer ${off.length === 1 ? "it" : "them"}, never mention ${off.length === 1 ? "it" : "them"} as coming soon, and if the customer asks for ${off.length === 1 ? "it" : "one"} say it is not available here rather than that it failed.`
         : "")
     : "\nNO PAYMENT METHOD IS AVAILABLE on this agent right now. Do not offer to take a payment; if one is due, say it cannot be taken here and offer a callback.";
-  return `${context ?? ""}${line}`.trim();
+  const renewalNote = live.some((m) => m.key === "uaepay") && uaePayOffRenewals(def)
+    ? " EXCEPT ON RENEWALS: UAE PAY is not available for PO Box renewals at the moment, so a renewal is paid by card only (never a UAE PAY button on a renewal); every other payment offers it as above."
+    : "";
+  return `${context ?? ""}${line}${renewalNote}`.trim();
 }
 
 const ACCOUNT_BOXES_KEY = "__account_boxes";
@@ -2008,7 +2029,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     // Noqodi on Emirates Post's own gateway (2026-11-23): the save says which
     // provider, read from the choice as it stands when the save runs.
     backendUaePay: noqodiViaBackend(agent.definition)
-      ? () => String(liveState.data.payment_method ?? "").trim().toLowerCase() === "uaepay"
+      ? () =>
+          // Off for renewals (13 Dec): a renewal saves on the card gateway whatever was recorded.
+          !(uaePayOffRenewals(agent.definition) && isRenewalJourney(liveState.journeyKey)) &&
+          String(liveState.data.payment_method ?? "").trim().toLowerCase() === "uaepay"
       : undefined,
     uaePassToken: hostToken ?? uaePassIdentityToken,
     sessionToken: backendSessionToken,
@@ -2338,7 +2362,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     !session.state.gatewayPayment?.reference &&
     (!session.state.journeyKey || /renewal/i.test(session.state.journeyKey))
   ) {
-    const viaBackendPay = noqodiViaBackend(agent.definition);
+    const viaBackendPay = noqodiViaBackend(agent.definition) && !uaePayOffRenewals(agent.definition);
     const confirmed = BEFORE_PAYMENT_CONFIRMED.test(body.userMessage);
     if (authenticated && confirmed && (session.state.data as Record<string, unknown>)[SIGNIN_FOR_AUTO_RENEW]) {
       session.state = await mutateCase(session.caseId, (st: CaseState) => {
