@@ -134,6 +134,13 @@ export const AgentDefinition = z.object({
          * this method is never used. Absent: we take it on our binding.
          */
         via: z.enum(["backend"]).optional(),
+        /**
+         * false: not offered on PO Box renewals, only on the other journeys
+         * (13 December 2026: Emirates Post's production Renewal/Save answered
+         * every UAE Pay renewal "Error from payment gateway" while their
+         * Rental/Save took it). Absent or true: offered wherever it is enabled.
+         */
+        renewals: z.boolean().optional(),
       })
     )
     .default([]),

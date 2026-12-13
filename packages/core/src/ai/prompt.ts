@@ -367,7 +367,7 @@ Rules:
 
 # The active journey
 ${journeyBlock}${journey?.submission?.apiFlow
-      ? `\n${renderApiFlow(journey.submission.apiFlow, (agent.paymentMethods ?? []).some((m) => m.key === "uaepay" && m.enabled !== false && m.via === "backend"))}`
+      ? `\n${renderApiFlow(journey.submission.apiFlow, (agent.paymentMethods ?? []).some((m) => m.key === "uaepay" && m.enabled !== false && m.via === "backend" && !(m.renewals === false && /renewal/i.test(journey.key))))}`
       : journey?.submission?.requiresPayment
         ? `\n- The active journey is chargeable (${journey.submission.amount ?? 0} ${journey.submission.currency ?? "AED"}). After the user confirms the summary, call request_payment — a secure payment card appears in the chat automatically, so never paste a link; WAIT for confirmation. Only call submit_case once payment status is "paid".`
         : "\n- The active journey (if any) has no payment step."}${feeDeclaration}
