@@ -49,6 +49,23 @@ type PublicAgent = {
 type CaseDoc = { key: string; status: string; fileName?: string; rejectionReason?: string };
 type CaseState = { journeyKey: string | null; data: Record<string, unknown>; documents: CaseDoc[] };
 
+/**
+ * The document keys the chat has asked for, newest card last (FB-2505, 13 Dec
+ * 2026). Production, 10 December: Mira showed a trade licence upload card
+ * before the application was set on the case, and this page, which listed the
+ * case's journey only, said there was nothing to upload. A slot the
+ * conversation asked for is shown here too, whatever the journey says.
+ */
+function askedKeys(messages: { role: string; content: string }[]): string[] {
+  const keys: string[] = [];
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const block of m.content.match(/```[ \t]*upload[\s\S]*?```/gi) ?? [])
+      for (const k of block.matchAll(/key:\s*([A-Za-z0-9_]+)/g)) if (!keys.includes(k[1]!)) keys.push(k[1]!);
+  }
+  return keys;
+}
+
 const STR = {
   en: {
     title: "Upload your documents",
@@ -90,6 +107,7 @@ export default function MobileUploadPage() {
   const cid = String(params.cid);
   const [agent, setAgent] = useState<PublicAgent | null>(null);
   const [cs, setCs] = useState<CaseState | null>(null);
+  const [asked, setAsked] = useState<string[]>([]);
   const [locale, setLocale] = useState<Locale>("en");
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -108,6 +126,7 @@ export default function MobileUploadPage() {
         if (cr.ok) {
           const d = await cr.json();
           setCs(d.case);
+          setAsked(askedKeys(d.messages ?? []));
           if (d.locale === "ar" || d.locale === "en") setLocale(d.locale);
         } else {
           setNotFound(true);
@@ -123,21 +142,52 @@ export default function MobileUploadPage() {
     };
   }, [slug, cid]);
 
+  /**
+   * KEEP UP WITH THE CONVERSATION (FB-2505). The page used to read the case
+   * once, so a phone opened before the documents step (or before the partner
+   * count, which decides the partners' slots) stayed empty for good. Re-read
+   * every few seconds while the page is visible and nothing is uploading.
+   */
+  useEffect(() => {
+    if (notFound) return;
+    const id = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (uploadingKey) return;
+      try {
+        const cr = await fetch(`/api/conversations/${cid}`);
+        if (!cr.ok) return;
+        const d = await cr.json();
+        if (d.case) setCs(d.case);
+        setAsked(askedKeys(d.messages ?? []));
+      } catch {
+        /* the next tick tries again */
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [cid, notFound, uploadingKey]);
+
   const docSlots = useMemo(() => {
-    if (!agent || !cs?.journeyKey) return [];
-    const j = agent.journeys.find((x) => x.key === cs.journeyKey);
-    if (!j) return [];
+    if (!agent || !cs) return [];
+    const j = cs.journeyKey ? agent.journeys.find((x) => x.key === cs.journeyKey) : undefined;
     const byKey = new Map(cs.documents.map((d) => [d.key, d]));
-    return j.steps
-      .flatMap((s) => s.documents)
-      .filter((d) => condHolds(d.condition, cs.data) || byKey.has(d.key))
+    const own = j ? j.steps.flatMap((s) => s.documents) : [];
+    // A slot the chat asked for that the case's journey does not list (or no
+    // journey yet): found across the agent's journeys, as /api/upload does.
+    const extra: PublicDoc[] = [];
+    for (const k of [...asked, ...byKey.keys()]) {
+      if (own.some((d) => d.key === k) || extra.some((d) => d.key === k)) continue;
+      const found = agent.journeys.flatMap((x) => x.steps.flatMap((s) => s.documents)).find((d) => d.key === k);
+      if (found) extra.push(found);
+    }
+    return [...own, ...extra]
+      .filter((d) => condHolds(d.condition, cs.data) || byKey.has(d.key) || asked.includes(d.key))
       .map((d) => ({
         ...d,
         status: byKey.get(d.key)?.status ?? "pending",
         fileName: byKey.get(d.key)?.fileName,
         rejectionReason: byKey.get(d.key)?.rejectionReason,
       }));
-  }, [agent, cs]);
+  }, [agent, cs, asked]);
 
   const upload = useCallback(
     async (key: string, file: File) => {

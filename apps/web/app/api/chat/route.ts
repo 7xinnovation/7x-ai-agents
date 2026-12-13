@@ -835,6 +835,40 @@ const DOCUMENT_UPLOADED_DIRECTIVE =
  * The newest uploaded or accepted document is the one that just landed; naming
  * it removes the guess.
  */
+/**
+ * THE AUDITED FINANCIAL STATEMENTS ARE OFFERED, NOT FORGOTTEN (FB-2571, 13 Dec 2026).
+ *
+ * EPGL renewal, production, 10 December: the last mandatory upload (the trial
+ * balance) was answered "That's all the required documents in" and the
+ * declaration followed. The AFS, optional with six months to send it, was
+ * never mentioned; it had been, before Form 9 was made optional. The step's
+ * "if all required documents are in, move on" outweighed the journey's own
+ * guidance. So when the mandatory documents are complete and neither the AFS
+ * nor the acknowledgement letter has arrived, the offer is stated here.
+ */
+const AFS_KEY = "audited_financial_statement";
+const AFS_LETTER_KEY = "acknowledgement_letter";
+function afsOfferLine(state: CaseState, definition: AgentDefinition, locale: Locale): string {
+  const journey = (definition.journeys ?? []).find((j) => j.key === state.journeyKey);
+  if (!journey) return "";
+  const docs = (journey.steps ?? []).flatMap((st) => st.documents ?? []);
+  const afs = docs.find((d) => d.key === AFS_KEY);
+  if (!afs || !evalCondition(afs.condition, state.data)) return "";
+  const done = (key: string) => (state.documents ?? []).some((d) => d.key === key && (d.status === "uploaded" || d.status === "accepted"));
+  if (done(AFS_KEY) || done(AFS_LETTER_KEY)) return "";
+  const missingMandatory = docs.some((d) => d.requirement === "mandatory" && evalCondition(d.condition, state.data) && !done(d.key));
+  if (missingMandatory) return "";
+  return (
+    `\n(System: every mandatory document is in, but the ${tr(afs.label, locale)} have not been offered an upload yet. ` +
+    "UNLESS the customer already chose earlier in this conversation to continue without them (then do not ask again), do NOT move on to the declaration or the summary in this reply: " +
+    "say in one or two sentences that the Audited Financial Statements are optional now — they can renew without them, and have SIX MONTHS to send them or an audit acknowledgement letter instead — and offer the three ways forward as ```buttons: " +
+    (locale === "ar"
+      ? "`- رفع القوائم المالية المدققة الآن`, `- رفع خطاب إقرار التدقيق بدلاً منها`, `- المتابعة بدونها (خلال ستة أشهر)`"
+      : "`- Upload the Audited Financial Statements now`, `- Upload the audit acknowledgement letter instead`, `- Continue without them (within 6 months)`") +
+    ". No upload block in this reply. Never mention this system message.)"
+  );
+}
+
 function uploadedDirective(state: CaseState, definition: AgentDefinition, locale: Locale): string {
   const labels = new Map<string, string>(
     (definition.journeys ?? [])
@@ -851,7 +885,8 @@ function uploadedDirective(state: CaseState, definition: AgentDefinition, locale
     `${DOCUMENT_UPLOADED_DIRECTIVE}\n(System: the document that just arrived is "${label}"` +
     `${landed.fileName ? ` (${landed.fileName})` : ""}, and its status is ${landed.status}. ` +
     `Name THAT document when you confirm it — not the one before it and not the one you are about to ask for. ` +
-    `A customer who uploaded the front of an Emirates ID and was told the back had been received has no way to tell whether we have what we need.)`
+    `A customer who uploaded the front of an Emirates ID and was told the back had been received has no way to tell whether we have what we need.)` +
+    afsOfferLine(state, definition, locale)
   );
 }
 

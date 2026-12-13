@@ -312,6 +312,49 @@ function latinToTranslate(text: string): string {
     .replace(/\b(AED|UAE\s*PASS|UAE\s*PAY|MyBox|MyHome|Mira|Emirates Post|EPGL|SME|CEP|PO|P\.O\.|OK)\b/gi, "");
 }
 
+/**
+ * ARABIC VALUES ARE DATA, NOT WORDS TO TRANSLATE (FB-2500, 13 December 2026).
+ *
+ * An English conversation's summary card carries the company's Arabic name
+ * (a Salesforce field, read off the trade licence). The transcript translator
+ * sends any message with Arabic in it "to English", and it came back with the
+ * Arabic rows rewritten in English: "Company (Arabic): ECONOMIC ADVANTAGE …",
+ * reported twice by EPGL. The stored message and the case were right all
+ * along; only the screen was wrong. So the values of card rows, and of any line
+ * labelled Arabic, are held back as placeholders and put back afterwards.
+ */
+const ARABIC = /[\u0600-\u06FF]/;
+export function protectArabicValues(text: string): { masked: string; values: string[] } {
+  const values: string[] = [];
+  let inCard = false;
+  const masked = text
+    .split("\n")
+    .map((line) => {
+      const fence = line.match(/^\s*```\s*(\w*)\s*$/);
+      if (fence) {
+        inCard = Boolean(fence[1]) && /^(summary|cards)$/i.test(fence[1]!);
+        if (!fence[1]) inCard = false;
+        return line;
+      }
+      const row = line.match(/^(\s*(?:[-*]\s*)?(?:\*\*)?[^:\n]{1,60}?:(?:\*\*)?\s*)(.+)$/);
+      if (!row || !ARABIC.test(row[2]!)) return line;
+      if (!inCard && !/arabic|عربي/i.test(row[1]!)) return line;
+      values.push(row[2]!);
+      return `${row[1]}\u27E6A${values.length - 1}\u27E7`;
+    })
+    .join("\n");
+  return { masked, values };
+}
+export function restoreArabicValues(translated: string, values: string[], original: string): string {
+  let out = translated;
+  for (let i = 0; i < values.length; i++) {
+    const token = `\u27E6A${i}\u27E7`;
+    if (!out.includes(token)) return original;
+    out = out.replace(token, values[i]!);
+  }
+  return out;
+}
+
 /** The translation cache key: the target language and the message's own text — never its position. */
 export function xlateKey(locale: string, content: string): string {
   return `${locale}\u0000${content}`;
@@ -3149,7 +3192,7 @@ export function Experience({
     // change re-ran this effect (1 Dec 2026, see below).
     if (streaming) return;
     const wantArabic = locale === "ar";
-    const batch: { key: string; text: string }[] = [];
+    const batch: { key: string; text: string; values: string[] }[] = [];
     messages.forEach((m) => {
       const text = m.content?.trim();
       if (!text) return;
@@ -3160,8 +3203,11 @@ export function Experience({
       // converted, not just wholly-other-language ones. To Arabic: any English
       // word that is not one the endpoint keeps as it is anyway (card keys,
       // AED, UAE PASS, product names, links). To English: any Arabic.
-      const mismatched = wantArabic ? /[A-Za-z]{2,}/.test(latinToTranslate(text)) : /[؀-ۿ]/.test(text);
-      if (mismatched) batch.push({ key, text: m.content });
+      // Into English, Arabic card values and "(Arabic)" lines are held back (FB-2500).
+      const held = wantArabic ? { masked: m.content, values: [] as string[] } : protectArabicValues(m.content);
+      const mismatched = wantArabic ? /[A-Za-z]{2,}/.test(latinToTranslate(text)) : /[؀-ۿ]/.test(held.masked);
+      if (mismatched) batch.push({ key, text: held.masked, values: held.values });
+      else if (!wantArabic && held.values.length) setXlate((prev) => ({ ...prev, [key]: m.content }));
     });
     if (!batch.length) return;
     batch.forEach((b) => xlateInflight.current.add(b.key));
@@ -3183,13 +3229,17 @@ export function Experience({
         if (res.ok) ({ texts } = (await res.json()) as { texts?: string[] });
         setXlate((prev) => {
           const next = { ...prev };
-          batch.forEach((b, k) => { const v = Array.isArray(texts) ? texts[k] : undefined; next[b.key] = v || b.text; });
+          batch.forEach((b, k) => {
+            const original = restoreArabicValues(b.text, b.values, b.text);
+            const v = Array.isArray(texts) ? texts[k] : undefined;
+            next[b.key] = v ? restoreArabicValues(v, b.values, original) : original;
+          });
           return next;
         });
       } catch {
         setXlate((prev) => {
           const next = { ...prev };
-          batch.forEach((b) => { next[b.key] = b.text; });
+          batch.forEach((b) => { next[b.key] = restoreArabicValues(b.text, b.values, b.text); });
           return next;
         });
       } finally {
