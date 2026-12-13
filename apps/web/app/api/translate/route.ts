@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
     "- Inside a ```toggles or ```form block, keep each item's snake_case key before the colon (e.g. auto_renew_consent, full_name) and the lines `on:`, `checkboxes:`, `default:`, `style:`, `select:` byte-for-byte; in a ```form item (`- key: Label | type | value`) translate only the Label and keep `| text`, `| email`, `| tel` and the value unchanged.\n" +
     "- KEEP ONLY THESE EXACT KEY WORDS before a colon unchanged — the app parses them: `title`, `price`, `desc`, `badge`, `confirm`, `key`, `total`. Translate their VALUE after the colon (except values covered below). EVERY OTHER label before a colon is human-readable — translate the label too.\n" +
     "- Inside a ```upload block, keep the whole `key: <value>` line byte-for-byte (it is a document id, not text).\n" +
+    "- Keep every placeholder like \u27E6A0\u27E7 exactly as it is, once, where it stands: it holds a value that must not change.\n" +
+    "- Never translate or transliterate a company name, a trade name or a person's name, and never put an English name in place of an Arabic one: a row labelled Arabic keeps its Arabic value.\n" +
     "- Keep markdown intact (**, ###, -, >, tables, links).\n" +
     "- DO NOT translate or alter these values: numbers, prices, dates, reference numbers, box numbers, licence numbers, emails, phone numbers, URLs, product/bundle names (e.g. MyHome, MyBox), and masked values containing asterisks (leave the stars and spacing exactly as-is).\n" +
     "- If a message is already fully in " + target + ", return it unchanged.\n" +
