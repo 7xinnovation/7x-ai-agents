@@ -5307,6 +5307,37 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         // locations this turn and rendered cards without a map, append the block
         // ourselves (streamed + persisted). Uses the exact emirate + bundle the
         // model queried, so the map fetches the same branches.
+        /**
+         * AN ORDER EMIRATES POST CREATED IS AN ORDER THE CUSTOMER CAN PAY.
+         *
+         * Staging 14 Dec (conv 2f7200eb): the first Rental/Save came back 157
+         * ERROR_GETTING_HOLD_DETAILS, the retry 34s later CREATED order
+         * 260973398 with a UAE PAY link — and the reply ended on "Retrying your
+         * order now." The turn had used its tool rounds, so the model never got
+         * to write the pay block, and the customer had to type "?" to see it.
+         *
+         * So when this turn opened a payment that is not yet paid and the reply
+         * carries no ```pay block, the button is added here, from the order the
+         * backend actually returned.
+         */
+        {
+          const opened = apiTools.getGatewayPayment();
+          if (opened?.url && !opened.paidAt && opened.reference !== session.state.gatewayPayment?.reference && !/```\s*pay\b/i.test(finalText)) {
+            const amt = opened.amount ?? authoritativeAmount() ?? null;
+            const uae = /uaepay/i.test(opened.url);
+            const ar = body.locale === "ar";
+            const money = amt != null ? `AED ${Number(amt).toFixed(2)}` : null;
+            const label = ar
+              ? `ادفع${money ? ` ${money}` : ""} ${uae ? "عبر UAE PAY" : "بالبطاقة"}`
+              : `Pay${money ? ` ${money}` : ""} with ${uae ? "UAE PAY" : "Card"}`;
+            const lead = ar ? "طلبك جاهز. أكمل الدفع من هنا:" : "Your order is ready. Please complete your payment below:";
+            const block = `\n\n${lead}\n\n\`\`\`pay\nurl: ${opened.url}\n${money ? `amount: ${money}\n` : ""}label: ${label}\n\`\`\`\n`;
+            send({ type: "text", delta: block });
+            finalText += block;
+            log.warn("pay_block_added", { agentId: agent.id, conversationId: session.conversationId, reference: opened.reference });
+          }
+        }
+
         const branchQuery = apiTools.getLastBranchQuery();
         if (branchQuery && /```\s*cards/i.test(finalText) && !/```\s*map/i.test(finalText)) {
           const mapBlock = `\n\n\`\`\`map\nemirate: ${branchQuery.emirate}\nbundle: ${branchQuery.bundle}\n\`\`\`\n`;
