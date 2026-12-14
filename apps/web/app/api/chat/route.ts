@@ -2,12 +2,12 @@ import { NextRequest } from "next/server";
 import { z } from "zod/v3";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Locale, tr, type AgentDefinition, type CaseState } from "@dialog/config";
-import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry } from "@dialog/core";
+import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry, resolveModel } from "@dialog/core";
 import { randomUUID } from "node:crypto";
 import { getDb, payments, documents as documentsTable, documentBlobs, apiCalls } from "@dialog/db";
 import { and, desc, eq, ilike } from "drizzle-orm";
 import { getAgentBySlug, getAgentById, type LoadedAgent } from "@/lib/agents";
-import { isMaster, delegateSlugs, delegateOf, lastReplyIn, routeTurn, whichService, delegateOpening, isGreeting } from "@/lib/masterAgent";
+import { isMaster, delegateSlugs, delegateOf, lastReplyIn, routeTurn, whichService, delegateOpening, isGreeting, worthSearching, answerAtRoot, rootClosing, type RootPassage } from "@/lib/masterAgent";
 import { ensureAdapters } from "@/lib/registry";
 import {
   HALL_ACCEPTED_KEY,
@@ -1278,7 +1278,35 @@ async function masterTurn(req: NextRequest, body: ChatBody, master: LoadedAgent)
     // …or the language they asked for ("Can you speak Arabic?", 3 Dec 2026).
     const spoken = askedLanguage(body.userMessage) ?? messageLocale(body.userMessage);
     const replyIn = (spoken ?? body.locale) as typeof body.locale;
-    const reply = whichService(def, replyIn, isGreeting(body.userMessage));
+    // A real question is answered from every service's knowledge base before
+    // the services are offered (lib/masterAgent, answerAtRoot). Nothing found,
+    // or the call fails → the plain "which service?" reply as before.
+    let answered: string | null = null;
+    if (!synthetic && worthSearching(body.userMessage)) {
+      ensureAdapters();
+      const passages: RootPassage[] = [];
+      const labels: Record<string, string> = {};
+      await Promise.all(
+        Object.entries(loaded).map(async ([slug, a]) => {
+          labels[slug] = tr(def.delegates!.find((d) => d.slug === slug)!.label, replyIn);
+          const kb = resolveAdapters(a.definition).knowledge;
+          if (!kb) return;
+          try {
+            const hits = await kb.search(adapterContext(a.definition, a.definition.integrations.knowledge), {
+              agentId: a.id,
+              query: body.userMessage,
+              locale: replyIn,
+              limit: 4,
+            });
+            for (const h of hits) passages.push({ delegate: slug, content: h.content });
+          } catch {
+            /* one KB failing leaves the other's passages */
+          }
+        })
+      );
+      answered = await answerAtRoot(def, body.userMessage, replyIn, passages, labels, resolveModel(def.model));
+    }
+    const reply = answered ? answered + rootClosing(def, replyIn) : whichService(def, replyIn, isGreeting(body.userMessage));
     const enc = new TextEncoder();
     return new Response(
       new ReadableStream({

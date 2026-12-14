@@ -323,3 +323,78 @@ export function delegateOpening(child: AgentDefinition, locale: Locale): string 
   if (!starters.length) return greeting;
   return `${greeting}\n\n\`\`\`buttons\n${starters.map((s) => `- ${s}`).join("\n")}\n\`\`\``;
 }
+
+/**
+ * A QUESTION AT THE FRONT DOOR IS ANSWERED THERE.
+ *
+ * Reported 14 Dec on the EP master: any question asked at the root, before a
+ * service was picked, got "Happy to help. Which service do you need?" — the
+ * master holds no knowledge of its own. Only once the customer picked PO Box or
+ * licensing did the same question get a real answer, from that agent's KB.
+ *
+ * So when the router cannot tell which service a QUESTION belongs to, the
+ * master searches every delegate's knowledge base (each read live, so an edit
+ * to either KB is the master's answer on the next message), answers from what
+ * it finds, and then offers the services. Nothing found → the old
+ * "which service?" reply. A greeting is never searched.
+ */
+export function worthSearching(message: string): boolean {
+  if (isGreeting(message)) return false;
+  const words = norm(message).split(" ").filter(Boolean);
+  return words.length >= 3 || /[?؟]/.test(message);
+}
+
+export interface RootPassage {
+  delegate: string;
+  content: string;
+}
+
+export function rootAnswerSystem(master: AgentDefinition, locale: Locale, labels: Record<string, string>): string {
+  const lang = locale === "ar" ? "Arabic" : "English";
+  const services = Object.entries(labels).map(([slug, l]) => `${slug} = "${l}"`).join(", ");
+  return (
+    `You are the front desk of "${master.name}", which covers these services: ${services}. ` +
+    `The customer asked a question before choosing a service. Answer it ONLY from the passages provided, which come from each service's knowledge base (each passage says which service it is from). ` +
+    `Rules: reply in ${lang}; be brief (two to five short sentences, or a short list); never invent a fee, date, document or rule that is not in the passages; ` +
+    `never mention passages, a knowledge base, documents you were given, sources or section numbers; ` +
+    `if the passages do not answer the question, say in one line that you can help with it inside the right service. ` +
+    `Do not start an application or ask for personal details here. Do not add buttons or code blocks: the app adds the service buttons after your reply.`
+  );
+}
+
+export function rootClosing(master: AgentDefinition, locale: Locale): string {
+  const ask = locale === "ar" ? "للمتابعة، اختر الخدمة:" : "To go ahead, pick a service:";
+  const buttons = (master.delegates ?? []).map((d) => `- ${tr(d.label, locale)}`).join("\n");
+  return `\n\n${ask}\n\n\`\`\`buttons\n${buttons}\n\`\`\``;
+}
+
+/** The model call; isolated so a failure falls back to the plain "which service?" reply. */
+export async function answerAtRoot(
+  master: AgentDefinition,
+  message: string,
+  locale: Locale,
+  passages: RootPassage[],
+  labels: Record<string, string>,
+  model: string
+): Promise<string | null> {
+  if (!passages.length) return null;
+  const context = passages.map((p, i) => `[${i + 1}] (service: ${p.delegate})\n${p.content}`).join("\n\n");
+  try {
+    const res = await getAnthropic().messages.create({
+      model,
+      max_tokens: 600,
+      system: rootAnswerSystem(master, locale, labels),
+      messages: [{ role: "user", content: `Passages:\n${context}\n\nCustomer's question:\n${message}` }],
+    });
+    const text = res.content
+      .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
+      .map((b) => b.text)
+      .join("")
+      .replace(/```[\s\S]*?```/g, "")
+      .trim();
+    return text || null;
+  } catch (e) {
+    log.warn("master root answer failed", { error: String(e) });
+    return null;
+  }
+}
