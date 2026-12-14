@@ -93,6 +93,10 @@ export function namesDocument(prose: string, aliases: string[]): boolean {
     const pattern = a
       .split(/\s+/)
       .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      // British and American spellings name the same document: the label says
+      // "Trade license", Mira writes "trade licence" (prod 14 Dec), and the card
+      // for an optional document was dropped as if nobody had asked for it.
+      .map((w) => w.replace(/licen[cs]e/gi, "licen[cs]e").replace(/i[sz]ation/gi, "i[sz]ation"))
       .join("[\\s\u2011-]+");
     // Arabic has no \b, so the boundary is "not a letter of the same script".
     const re = /^[\x00-\x7f]+$/.test(a)
@@ -360,4 +364,15 @@ export function collectedUploadGuard(
       return rest;
     },
   };
+}
+
+/**
+ * The customer's own message is about uploading: "how do I upload", "I can't
+ * see an attachment option", "where do I attach it", "upload". Their words,
+ * never the model's. Used to keep the card for an optional document the
+ * customer is plainly asking for.
+ */
+export function asksHowToUpload(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return /\b(upload|attach(ment)?s?|attaching)\b/i.test(message) || /(ارفع|أرفع|رفع|إرفاق|ارفاق|تحميل|مرفق)/.test(message);
 }
