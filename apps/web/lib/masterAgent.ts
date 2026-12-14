@@ -358,7 +358,7 @@ export function rootAnswerSystem(master: AgentDefinition, locale: Locale, labels
     `Rules: reply in ${lang}; be brief (two to five short sentences, or a short list); never invent a fee, date, document or rule that is not in the passages; ` +
     `never mention passages, a knowledge base, documents you were given, sources or section numbers; ` +
     `if the passages do not answer the question, say in one line that you can help with it inside the right service. ` +
-    `Do not start an application or ask for personal details here. Do not add buttons or code blocks: the app adds the service buttons after your reply.`
+    `Do not start an application or ask for personal details here. Do not open with "Could you clarify" — answer directly. Do NOT end by asking which service they want, inviting them to pick or select one, or offering to get started: the app adds that line and the service buttons right after your reply. No buttons or code blocks.`
   );
 }
 
