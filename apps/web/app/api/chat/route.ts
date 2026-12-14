@@ -75,7 +75,7 @@ import {
   offersBatch, offersBatch1x, journeyFromMessage1x, PARTNER_DOCS_HINT, uploadModeFrom, productFirstDirective, modeChoiceDirective, epgl20ConductDirective, batchStartDirective, batchReportDirective,
   missingDocuments, optionalDocuments, BATCH_LOG_KEY, UPLOAD_MODE_KEY, type BatchLog,
 } from "@/lib/batchUpload";
-import { collectedUploadGuard, asksSomethingElse, asksToReplace } from "@/lib/uploadGuard";
+import { collectedUploadGuard, asksSomethingElse, asksToReplace, asksHowToUpload } from "@/lib/uploadGuard";
 import { outstandingNudge } from "@/lib/outstandingDocument";
 import { fillCatalogueTwins } from "@/lib/documentTwinsFill";
 import { slotsForJourney } from "@/lib/journeySlots";
@@ -4817,6 +4817,16 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
              * sense that matters here: it was demanded, not offered.
              */
             if (liveState.data[NAME_CONFLICT_DOC_KEY] === key) return null;
+            /**
+             * THE CUSTOMER ASKING HOW TO UPLOAD IS THE ASK.
+             *
+             * Prod 14 Dec: "How to upload, I can't see an attachment option?"
+             * got "Here it is:" and an empty space, twice. The reply did not name
+             * the document, so the optional rule dropped the card again. When the
+             * customer's own words are about uploading, the card they are asking
+             * for is wanted.
+             */
+            if (!isPulse && asksHowToUpload(body.userMessage)) return null;
             const aliases = docAliases.get(key);
             return aliases?.length ? { aliases } : null;
           },
