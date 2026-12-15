@@ -59,15 +59,25 @@ function mockBox(b: Omit<MockBox, "expiry" | "expiryIso">): MockBox {
   };
 }
 
-// Two boxes on purpose: one ACTIVE, due for renewal in about a month, with
-// auto-renewal OFF + no saved card (exercises the full renewal +
-// save-card/auto-renew consent path), and one recently EXPIRED (within the grace
-// period) with auto-renewal ON + a saved card (exercises the "already set to
-// auto-renew" shortcut FB-1168 AND the grace-period expiry calculation FB-1427 —
-// an expired box must still get a full year of renewal).
+// The first two boxes are the original pair, and the tests index them: one
+// ACTIVE, due for renewal in about a month, with auto-renewal OFF + no saved
+// card (exercises the full renewal + save-card/auto-renew consent path), and one
+// recently EXPIRED (within the grace period) with auto-renewal ON + a saved card
+// (exercises the "already set to auto-renew" shortcut FB-1168 AND the
+// grace-period expiry calculation FB-1427 — an expired box must still get a
+// full year of renewal).
+//
+// Three more since 15 December 2026, asked for by PMO's team testing through
+// the A2A sandbox ("more PO Boxes for further testing"): a box due THIS WEEK
+// with a card on file, a box renewed EARLY on the dearest bundle with
+// auto-renewal already on, and a box that expired DAYS ago on the cheapest
+// bundle. Five boxes, four emirates, three bundles. Appended, never reordered.
 export const MOCK_PERSONA_BOXES: MockBox[] = [
   mockBox({ box: "50500", emirate: "Dubai", branch: "Al Barsha Post Office", bundle: "MyHome", rate: "AED 695 / year", expiryOffsetDays: 30, autoRenew: false }),
   mockBox({ box: "33417", emirate: "Abu Dhabi", branch: "Khalidiya Post Office", bundle: "MyBox", rate: "AED 300 / year", expiryOffsetDays: -20, autoRenew: true, savedCard: "Visa ending 4242" }),
+  mockBox({ box: "61208", emirate: "Sharjah", branch: "Sharjah Central Post Office", bundle: "MyHome", rate: "AED 695 / year", expiryOffsetDays: 7, autoRenew: false, savedCard: "Mastercard ending 1881" }),
+  mockBox({ box: "27845", emirate: "Dubai", branch: "Deira Post Office", bundle: "MyHome Intensive", rate: "AED 995 / year", expiryOffsetDays: 120, autoRenew: true }),
+  mockBox({ box: "48190", emirate: "Ajman", branch: "Ajman Post Office", bundle: "MyBox", rate: "AED 300 / year", expiryOffsetDays: -5, autoRenew: false }),
 ];
 
 /**
@@ -206,6 +216,14 @@ export interface SimulationContext {
   locale?: string;
   /** What this bundle rents for over `years`, from the live price book when it is known. */
   rentFor?: (bundleId: string, years: number) => number | null;
+  /**
+   * The signed-in customer chose UAE PAY (2026-12-15). The simulated save then
+   * opens a REAL UAE Pay payment on the agent's uaepay binding — UAE Pay's UAT,
+   * for the sandbox — instead of the mock checkout, so an integrator can test
+   * the federal payment end to end. The card stays on the mock checkout:
+   * Emirates Post's N-Genius outlet cannot be reached without their session.
+   */
+  uaePay?: () => boolean;
 }
 
 /** Fixed sandbox fees, stated as such in the response. */
@@ -244,13 +262,21 @@ function sandboxReference(prefix: string): string {
  * the confirm reads; it is also what the receipt and the audit trail are built
  * from, so a sandbox purchase leaves the same records a real one does.
  */
-async function openSandboxPayment(ctx: SimulationContext, amount: number): Promise<{ reference: string; url: string } | null> {
+type OpenedPayment = { reference: string; url: string; provider: "sandbox" | "uaepay" };
+
+async function openSandboxPayment(ctx: SimulationContext, amount: number, opts: { uaePay: boolean; orderNo: string }): Promise<OpenedPayment | { error: string } | null> {
   if (!ctx.conversationId) return null;
   try {
     const { getCase } = await import("./conversation");
     const { getDb, payments } = await import("@dialog/db");
     const c = await getCase(ctx.conversationId);
     if (!c) return null;
+    if (opts.uaePay) {
+      const real = await openUaePaySandboxPayment(ctx, amount, c, opts.orderNo);
+      // A sandbox agent whose uaepay binding is the mock gateway (no real
+      // binding to copy) pays UAE PAY on the mock checkout, as before.
+      if (real) return real;
+    }
     const reference = sandboxReference("SBX");
     await getDb()
       .insert(payments)
@@ -266,10 +292,78 @@ async function openSandboxPayment(ctx: SimulationContext, amount: number): Promi
       });
     const lang = ctx.locale === "ar" ? "ar" : "en";
     const url = `${publicOrigin()}/api/payments/mock-checkout?ref=${encodeURIComponent(reference)}&caseId=${encodeURIComponent(c.caseId)}&lang=${lang}`;
-    return { reference, url };
-  } catch {
-    return null;
+    return { reference, url, provider: "sandbox" };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * A REAL UAE Pay payment for a simulated order (2026-12-15).
+ *
+ * The sandbox agent carries NXN's own uaepay binding — UAE Pay's UAT merchant —
+ * so the payment is opened through the same adapter the live agents use: a row
+ * on our books with provider "uaepay", keyed by the merchantRequestId, and UAE
+ * Pay's hosted page as the link. UAE Pay's redirect lands on /api/payments/
+ * return, which asks their inquiry API and marks the row paid; the simulated
+ * confirm then reads that row, and an A2A task waiting on it continues by
+ * itself. Nothing about the payment is simulated except the order behind it.
+ *
+ * Returns null when the agent has no real uaepay binding (the caller falls
+ * back to the mock checkout) and throws when UAE Pay refuses the payment, so
+ * the save reports the refusal instead of handing out a dead link.
+ */
+async function openUaePaySandboxPayment(
+  ctx: SimulationContext,
+  amount: number,
+  c: { caseId: string; agentId: string; state: { data: Record<string, unknown> } },
+  orderNo: string
+): Promise<OpenedPayment | null> {
+  const { getAgentById } = await import("./agents");
+  const { ensureAdapters } = await import("./registry");
+  const { resolveAdapters, adapterContext } = await import("@dialog/core");
+  const { VERIFIED_EID_KEY } = await import("./conversation");
+  const { getDb, payments } = await import("@dialog/db");
+  const agent = await getAgentById(ctx.agentId ?? c.agentId);
+  if (!agent) return null;
+  const def = agent.definition;
+  const binding = def.integrations.paymentGateways?.uaepay;
+  if (!binding || String(binding.provider).toLowerCase() !== "uaepay") return null;
+  ensureAdapters();
+  const choice = resolveAdapters(def).paymentFor?.("uaepay");
+  if (!choice) return null;
+  const s = (k: string) => {
+    const v = c.state.data[k];
+    return typeof v === "string" && v.trim() ? v.trim() : undefined;
+  };
+  // The persona's identity, as the mock UAE PASS callback wrote it on the case;
+  // the test Emirates ID UAE Pay's own examples use when nothing is on file.
+  const emiratesId = s(VERIFIED_EID_KEY) ?? MOCK_PERSONA_EID;
+  const name = [s("subscriber_first_name"), s("subscriber_last_name")].filter(Boolean).join(" ") || s("contact_name") || MOCK_PERSONA_NAME;
+  const opened = await choice.adapter.initiate(adapterContext(def, choice.binding), {
+    caseId: c.caseId,
+    amount,
+    currency: "AED",
+    description: `Emirates Post PO Box sandbox order ${orderNo}`,
+    email: s("subscriber_email") ?? s("contact_email") ?? MOCK_PERSONA_CONTACT.email,
+    locale: ctx.locale === "ar" ? "ar" : "en",
+    customer: { name, emiratesId, mobile: s("subscriber_mobile") ?? s("contact_phone") ?? MOCK_PERSONA_CONTACT.mobile },
+  });
+  if (!opened.link) throw new Error("UAE Pay returned no payment link");
+  await getDb()
+    .insert(payments)
+    .values({
+      caseId: c.caseId,
+      conversationId: ctx.conversationId,
+      agentId: agent.id,
+      reference: opened.reference,
+      amount,
+      currency: "AED",
+      status: opened.status,
+      provider: String(choice.binding?.provider ?? "uaepay"),
+    })
+    .onConflictDoNothing();
+  return { reference: opened.reference, url: opened.link, provider: "uaepay" };
 }
 
 /** Has the sandbox payment behind this order been made? Reads the row the checkout settles. */
@@ -280,14 +374,15 @@ async function sandboxPaymentState(
   if (!ctx.conversationId) return null;
   try {
     const { getDb, payments } = await import("@dialog/db");
-    const { and, eq, desc } = await import("drizzle-orm");
+    const { and, eq, desc, inArray } = await import("drizzle-orm");
     const db = getDb();
     const rows = reference
       ? await db.select().from(payments).where(eq(payments.reference, reference)).limit(1)
       : await db
           .select()
           .from(payments)
-          .where(and(eq(payments.conversationId, ctx.conversationId), eq(payments.provider, "sandbox")))
+          // The mock checkout's row, or UAE Pay's (2026-12-15): both settle to this table.
+          .where(and(eq(payments.conversationId, ctx.conversationId), inArray(payments.provider, ["sandbox", "uaepay"])))
           .orderBy(desc(payments.createdAt))
           .limit(1);
     const row = rows[0];
@@ -360,20 +455,40 @@ export async function simulateNxnMockOp(
       const total =
         Number(body.totalAmount ?? body.amount ?? 0) ||
         rateForBundleId(String(body.newBundleId ?? body.NewBundleId ?? body.bundleId ?? ""));
-      const opened = await openSandboxPayment(ctx, total);
+      // UAE PAY, from the customer's recorded choice or the flag the save
+      // patch stamped (Emirates Post's paymentProvider: 0 N-Genius, 1 UAE Pay).
+      const wantUaePay = Boolean(ctx.uaePay?.()) || Number((body.paymentProperties as Record<string, unknown> | undefined)?.paymentProvider) === 1;
+      const orderNo = `SBX${Date.now().toString().slice(-8)}`;
+      const opened = await openSandboxPayment(ctx, total, { uaePay: wantUaePay, orderNo });
+      if (opened && "error" in opened) {
+        // UAE Pay refused or could not be reached: the model is told, so the
+        // customer hears what happened and is offered the card — never a link
+        // that will not open. The order was not created.
+        return {
+          result:
+            `UAE PAY COULD NOT BE STARTED (sandbox): ${opened.error}. NOTHING has been saved or charged. Tell the customer in one or two short sentences that the UAE PAY payment could not be opened just now, and offer to pay with the card instead — if they agree, record collect_field(payment_method, gateway) and send the save again.`,
+          isError: true,
+        };
+      }
       const ref = opened?.reference ?? sandboxReference("SBX");
       const url = opened?.url ?? `${publicOrigin()}/api/payments/mock-checkout?ref=${encodeURIComponent(ref)}`;
+      const onUaePay = opened?.provider === "uaepay";
       lastSimulatedOrder = { ref, amount: total };
       return ok({
         isSuccess: true,
         simulated: true,
         payload: {
-          orderNo: `SBX${Date.now().toString().slice(-8)}`,
+          orderNo,
           totalAmount: total,
+          // Which gateway the payment is open on, in Emirates Post's own terms.
+          paymentProvider: onUaePay ? 1 : 0,
           paymentGateWayResponse: {
             referenceNumber: ref,
             paymentUrl: url,
-            niOrderResult: { _id: `urn:order:${ref}`, reference: ref, amount: { value: Math.round(total * 100), currencyCode: "AED" } },
+            amount: { value: Math.round(total * 100), currencyCode: "AED" },
+            ...(onUaePay
+              ? { gateway: "UAEPAY", note: "A real UAE Pay (UAT) payment: complete it on the payment page; the confirm reads its outcome." }
+              : { niOrderResult: { _id: `urn:order:${ref}`, reference: ref, amount: { value: Math.round(total * 100), currencyCode: "AED" } } }),
           },
         },
       });

@@ -39,7 +39,7 @@ export interface A2AAgentEntry {
   key: string;
   /** The Dialog agent slug behind it. */
   dialogSlug: string;
-  /** Run the engine in sandbox mode: simulated Emirates Post session and payable mock checkout. */
+  /** Run the engine in sandbox mode: simulated Emirates Post session, payable mock checkout for the card, UAE Pay's UAT for UAE PAY. */
   sandbox: boolean;
   name: string;
   description: string;
@@ -53,7 +53,7 @@ export const SANDBOX_PERSONAS: SandboxPersona[] = [
     id: "ahmed-al-mansoori",
     label: "Ahmed Al Mansoori",
     description:
-      "A signed-in customer (UAE PASS) with two PO Boxes on file: 50500 in Dubai (MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off) and 33417 in Abu Dhabi (MyBox, AED 300 a year, expired 20 days ago so still within the grace period, auto-renewal on, a saved card). The expiry dates move with the calendar, so these two cases hold on any day. Use this persona to renew, to manage a box, or to rent a new one as an existing customer.",
+      "A signed-in customer (UAE PASS) with five PO Boxes on file: 50500 in Dubai (MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off); 33417 in Abu Dhabi (MyBox, AED 300 a year, expired 20 days ago so still within the grace period, auto-renewal on, a saved card); 61208 in Sharjah (MyHome, AED 695 a year, expires in 7 days, auto-renewal off, a saved card); 27845 in Dubai (MyHome Intensive, AED 995 a year, expires in 120 days, auto-renewal on); and 48190 in Ajman (MyBox, AED 300 a year, expired 5 days ago, within the grace period, auto-renewal off). The expiry dates move with the calendar, so every case holds on any day. Use this persona to renew, to manage a box, or to rent a new one as an existing customer.",
     signedIn: true,
   },
   {
@@ -113,8 +113,8 @@ export const A2A_AGENTS: Record<string, A2AAgentEntry> = {
     sandbox: true,
     name: "Emirates Post PO Box Agent (Sandbox)",
     description:
-      "Rents, renews and manages Emirates Post PO Boxes, end to end, in a sandbox: Emirates Post's own staging data for bundles, branches and prices, a simulated reservation and order, and a payable mock checkout. Built on Dialog by 7X Innovation Studio. No real box is rented and no money moves.",
-    version: "2026.10.14",
+      "Rents, renews and manages Emirates Post PO Boxes, end to end, in a sandbox: Emirates Post's own staging data for bundles, branches and prices, a simulated reservation and order, and two ways to pay — UAE PAY, the default, on UAE Pay's UAT, and the card on a payable mock checkout. Built on Dialog by 7X Innovation Studio. No real box is rented and no money moves.",
+    version: "2026.12.15",
     skills: PO_BOX_SKILLS,
     personas: SANDBOX_PERSONAS,
   },

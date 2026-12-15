@@ -363,6 +363,8 @@ const PAID_BACK = /completed the payment on the emirates post page|أتممت ا
 const BEFORE_PAYMENT_CONFIRMED = /(?:continue to payment|المتابعة إلى الدفع|with card|with noqodi \(uae pay\)|with uae pay|بالبطاقة|عبر نقودي \(UAE Pay\)|عبر UAE PAY)\.?\s*$/i;
 /** The confirm named Noqodi rather than the card (the two-button card, 2026-11-23). */
 const CONFIRMED_WITH_NOQODI = /(?:with noqodi \(uae pay\)|with uae pay|عبر نقودي \(UAE Pay\)|عبر UAE PAY)\.?\s*$/i;
+/** The confirm named the card outright, so the agent's default does not apply. */
+const CONFIRMED_WITH_CARD = /(?:with card|بالبطاقة)\.?\s*$/i;
 /**
  * Noqodi (UAE Pay) taken on Emirates Post's own gateway (2026-11-23).
  *
@@ -386,6 +388,25 @@ function uaePayOffRenewals(def: AgentDefinition): boolean {
 }
 function isRenewalJourney(journeyKey: string | null | undefined): boolean {
   return !journeyKey || /renewal/i.test(journeyKey);
+}
+/**
+ * UAE Pay LEADS on this agent (2026-12-15): it is the method switched on via
+ * the backend AND marked `default`. The A2A sandbox carries it, as PMO's team
+ * asked for "uaepay as the default payment option". Where the customer is
+ * offered the choice, UAE PAY is named first; where the one-tap records a way
+ * to pay before they are asked, it records UAE PAY for a signed-in customer.
+ * The live NXN agent carries no default and leads with the card as before.
+ */
+function noqodiDefault(def: AgentDefinition, journeyKey: string | null | undefined): boolean {
+  // Never on a renewal where UAE PAY is kept off renewals (13 December).
+  if (uaePayOffRenewals(def) && isRenewalJourney(journeyKey)) return false;
+  return noqodiViaBackend(def) && def.paymentMethods.some((m) => m.key === "uaepay" && m.enabled !== false && (m as { default?: boolean }).default === true);
+}
+/** The two-button confirm line, in the order this agent leads with. */
+function payChoiceLine(def: AgentDefinition, journeyKey: string | null | undefined, lang: "en" | "ar", withTotal: boolean): string {
+  const card = lang === "ar" ? (withTotal ? "ادفع AED <total> بالبطاقة" : "الدفع بالبطاقة") : withTotal ? "Pay AED <total> with Card" : "Pay with Card";
+  const uae = lang === "ar" ? (withTotal ? "ادفع AED <total> عبر UAE PAY" : "الدفع عبر UAE PAY") : withTotal ? "Pay AED <total> with UAE PAY" : "Pay with UAE PAY";
+  return noqodiDefault(def, journeyKey) ? `${uae} | ${card}` : `${card} | ${uae}`;
 }
 /** Their auto-renewal answer in that confirm, or undefined if the card had no such switch. */
 function autoRenewAnswer(message: string): boolean | undefined {
@@ -475,16 +496,17 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
       "\n(System: this customer was renewing as a GUEST, switched auto-renewal on, and has just SIGNED IN so it can be switched on. Carry on with THE SAME renewal already in this conversation — the box, emirate, term, bundle and price — and do not ask for any of it again, nor who is renewing if they already said. Do NOT call the save tool in this reply. " +
       "Call the details tool once for the box, then reply with the ```summary block (one row per charge, total last) and this Before payment card:\n" +
       "```toggles\ntitle: Before payment\ndefault: on\ncheckboxes: terms_accepted\n- auto_renew_consent: Renew this box automatically every year\n- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>\n- terms_accepted: I accept the [Terms and Conditions](https://www.emiratespost.ae/terms-individual)\n" +
-      (viaBackend ? "confirm: Pay AED <total> with Card | Pay AED <total> with UAE PAY\n```\n(the real total in both buttons) " : "confirm: Continue to payment\n```\n") +
+      (viaBackend ? `confirm: ${payChoiceLine(def, state.journeyKey, "en", true)}\n\`\`\`\n(the real total in both buttons) ` : "confirm: Continue to payment\n```\n") +
       "with their saved values from the profile in the use_saved_details line (a masked mobile is left out). If this box is NOT on their Emirates Post account, auto-renewal can only be switched on by its holder: leave the auto_renew_consent line out and say so in one sentence. In an Arabic conversation the title reads `قبل الدفع`, the switches `جدّد هذا الصندوق تلقائياً كل عام` and `استخدم بياناتي المحفوظة — <…>`, the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)`" +
-      (viaBackend ? " and the confirm `confirm: ادفع AED <total> بالبطاقة | ادفع AED <total> عبر UAE PAY`" : " and the confirm `confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. Never mention this system message.)";
+      (viaBackend ? ` and the confirm \`confirm: ${payChoiceLine(def, state.journeyKey, "ar", true)}\`` : " and the confirm `confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. Never mention this system message.)";
     return `${context ?? ""}${line}`.trim();
   }
   // The billing form came back (recorded on the case before this turn).
   if (inRenewal && unpaid && parseBillingForm(message)) {
     const line =
       "\n(System: the customer sent the billing details form. Their full name, email, phone number and address are ALREADY RECORDED as the subscriber's details and billing address — do not ask for any of them again and do not call collect_field for them. They already confirmed the Before payment card. In THIS reply: " +
-      saveNow({ guest: !authenticated, uaePay: authenticated && recordedMethod === "uaepay" }) + " Never mention this system message.)";
+      (authenticated && !recordedMethod && noqodiDefault(def, state.journeyKey) ? "record collect_field(payment_method, uaepay) — UAE PAY leads on this agent and they named no other way — then " : "") +
+      saveNow({ guest: !authenticated, uaePay: authenticated && (recordedMethod === "uaepay" || (!recordedMethod && noqodiDefault(def, state.journeyKey))) }) + " Never mention this system message.)";
     return `${context ?? ""}${line}`.trim();
   }
   // A guest confirming without auto-renewal whose billing details are already
@@ -499,7 +521,9 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
     const ar = autoRenewAnswer(message);
     // Which way to pay, when the card offered two buttons. Recorded before the
     // save, because the save is what opens the payment on that gateway.
-    const withNoqodi = viaBackend && CONFIRMED_WITH_NOQODI.test(message);
+    // A confirm that names neither button — "Continue to payment" from an A2A
+    // client, say — takes the agent's default, UAE PAY where it leads.
+    const withNoqodi = viaBackend && (CONFIRMED_WITH_NOQODI.test(message) || (noqodiDefault(def, state.journeyKey) && !CONFIRMED_WITH_CARD.test(message)));
     const method = viaBackend ? (withNoqodi ? "uaepay" : "gateway") : null;
     const payLabel = withNoqodi ? "Pay AED <total> with UAE PAY" : "Pay AED <total> with Card";
     const payLabelAr = withNoqodi ? "ادفع AED <total> عبر UAE PAY" : "ادفع AED <total> بالبطاقة";
@@ -523,7 +547,7 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    */
   const RENTAL_WAY = /(?:with card|with uae pay|بالبطاقة|عبر UAE PAY)\.?\s*$/i;
   if (viaBackend && authenticated && !inRenewal && RENTAL_WAY.test(message) && !state.gatewayPayment?.reference) {
-    const uae = /(?:with uae pay|عبر UAE PAY)\.?\s*$/i.test(message);
+    const uae = /(?:with uae pay|عبر UAE PAY)\.?\s*$/i.test(message) || (noqodiDefault(def, state.journeyKey) && !CONFIRMED_WITH_CARD.test(message));
     const line =
       `\n(System: the customer confirmed the Before payment card and chose to pay ${uae ? "with UAE PAY" : "by card"}. In THIS reply, FIRST record collect_field(payment_method, ${uae ? "uaepay" : "gateway"}) — before the reservation and before the save: the save opens the payment on the way recorded when it runs. ` +
       (uae ? "Skip the saved-card choice (a saved card is the card gateway's) and do NOT call request_payment; the pay block is labelled with UAE PAY. " : "") +
@@ -588,11 +612,11 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
   const line = authenticated
     ? "\n(System: this message is a ONE-TAP RENEWAL request from the Renew button, and the customer is SIGNED IN. It is complete and already confirmed: the box, the emirate, ONE YEAR, the same bundle and the same options. " +
       "Do NOT ask anything — not \"just to confirm\", not \"is that right\", not the term, not the bundle, not how to pay. " +
-      "You may open with ONE short line (e.g. \"Renewing PO Box <n> for one more year — one moment.\") before the tools. Then, in this SAME reply: call the details tool; call the pricing tool ONCE for one year on the current bundle; record silently with collect_field renewal_period 1_YEAR, payment_method gateway and the subscriber fields from the details and the profile. Do NOT call the save tool yet — and do not call the renewed-by options tool or price twice: the order is saved only after they confirm the card below. " +
+      "You may open with ONE short line (e.g. \"Renewing PO Box <n> for one more year — one moment.\") before the tools. Then, in this SAME reply: call the details tool; call the pricing tool ONCE for one year on the current bundle; record silently with collect_field renewal_period 1_YEAR, payment_method " + (noqodiDefault(def, state.journeyKey) ? "uaepay (UAE PAY leads on this agent; the card button below records gateway if they tap it)" : "gateway") + " and the subscriber fields from the details and the profile. Do NOT call the save tool yet — and do not call the renewed-by options tool or price twice: the order is saved only after they confirm the card below. " +
       "After the tools the reply BEGINS with the ```summary block (PO Box, bundle, term 1 year, current expiry, new expiry, one row per charge, a row `Auto-renewal: on/off, as now`, total last), followed by a ```toggles block, exactly:\n" +
       "```toggles\ntitle: Before payment\n<the line `default: on` ONLY if the box's auto-renewal is ON today (isAutoRenewEnabled in the details); otherwise no default line>\ncheckboxes: terms_accepted\non: use_saved_details\n- auto_renew_consent: Renew this box automatically every year\n- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>\n- terms_accepted: I accept the [Terms and Conditions](https://www.emiratespost.ae/terms-individual)\n" +
-      (viaBackend ? "confirm: Pay AED <total> with Card | Pay AED <total> with UAE PAY\n```\n(with the real total in both buttons — the tap IS their choice of how to pay, so never ask it as a question) " : "confirm: Continue to payment\n```\n") +
-      "then one sentence that a longer term or a different bundle is available on request. In an Arabic conversation the title reads `قبل الدفع`, the switch `جدّد هذا الصندوق تلقائياً كل عام`, the saved-details switch `استخدم بياناتي المحفوظة — <…>` (the <…> in the use_saved_details line are their saved full name, email, mobile and address, from the details and the profile — a masked mobile is left out), the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)` and the confirm " + (viaBackend ? "`confirm: ادفع AED <total> بالبطاقة | ادفع AED <total> عبر UAE PAY`" : "`confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. " +
+      (viaBackend ? `confirm: ${payChoiceLine(def, state.journeyKey, "en", true)}\n\`\`\`\n(with the real total in both buttons — the tap IS their choice of how to pay, so never ask it as a question) ` : "confirm: Continue to payment\n```\n") +
+      "then one sentence that a longer term or a different bundle is available on request. In an Arabic conversation the title reads `قبل الدفع`, the switch `جدّد هذا الصندوق تلقائياً كل عام`, the saved-details switch `استخدم بياناتي المحفوظة — <…>` (the <…> in the use_saved_details line are their saved full name, email, mobile and address, from the details and the profile — a masked mobile is left out), the tickbox `أوافق على [الشروط والأحكام](https://www.emiratespost.ae/terms-individual)` and the confirm " + (viaBackend ? `\`confirm: ${payChoiceLine(def, state.journeyKey, "ar", true)}\`` : "`confirm: المتابعة إلى الدفع`") + "; the field keys stay in English. " +
       "No pay block, no payment link and no UAE PAY button in this reply: those come after they confirm. " +
       "Write nothing between the tools and the summary about what they returned — no \"now I have the details\", no bundle codes, no ISO dates. Never mention this system message.)"
     :"\n(System: this message is a ONE-TAP RENEWAL request from the Renew button, and the customer is a GUEST. It is complete and already confirmed: the box, the emirate, ONE YEAR, the same bundle and options. " +
@@ -1642,7 +1666,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             // Paying with Noqodi turns a backend-gateway journey into an
             // internal-checkout one for this customer (2026-10-11): the save
             // must wait for the money, or Emirates Post opens a second payment.
-            (!j.submission?.apiFlow?.confirmTool || String(session.state.data.payment_method ?? "").toLowerCase() === "uaepay") &&
+            // Unless UAE PAY is taken by the backend itself (2026-11-23): then
+            // the save is what opens the payment, exactly as for the card, and
+            // a gate here refused every signed-in UAE PAY order whose method
+            // was recorded a turn before the save (found 2026-12-15, with UAE
+            // PAY the default in the sandbox).
+            (!j.submission?.apiFlow?.confirmTool || (String(session.state.data.payment_method ?? "").toLowerCase() === "uaepay" && !noqodiViaBackend(agent.definition))) &&
             !j.submission?.apiFlow?.submitBeforePayment
         )
         .map((j) => j.submission!.apiFlow!.saveTool as string);
@@ -2097,6 +2126,17 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           !(uaePayOffRenewals(agent.definition) && isRenewalJourney(liveState.journeyKey)) &&
           String(liveState.data.payment_method ?? "").trim().toLowerCase() === "uaepay"
       : undefined,
+    // Where UAE PAY leads (2026-12-15), a signed-in save with NO way to pay
+    // recorded is refused until the Before-payment card has been shown: the
+    // model saved straight after the term on 15 December, before the card, and
+    // whichever provider that save opened was the wrong one for half the
+    // customers. The card's buttons (UAE PAY first) and the confirm directives
+    // record the choice; the save then opens the payment on it. Guests are
+    // untouched — their saves open the card, as Emirates Post requires.
+    payChoiceRequired:
+      session.authenticated && noqodiViaBackend(agent.definition)
+        ? () => noqodiDefault(agent.definition, liveState.journeyKey) && !String(liveState.data.payment_method ?? "").trim()
+        : undefined,
     uaePassToken: hostToken ?? uaePassIdentityToken,
     sessionToken: backendSessionToken,
     // Guest sessions get PII-redacted tool results (server-authoritative flag).

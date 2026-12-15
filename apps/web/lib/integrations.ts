@@ -1569,6 +1569,13 @@ export async function buildApiTools(
      */
     backendUaePay?: () => boolean;
     /**
+     * UAE PAY leads on this agent and this signed-in customer has not yet
+     * recorded a way to pay (2026-12-15): a save now is refused and the model is
+     * sent to the Before-payment card, whose buttons record the choice. Read at
+     * call time, like backendUaePay.
+     */
+    payChoiceRequired?: () => boolean;
+    /**
      * The signed-in customer's Emirates ID, as Emirates Post themselves gave it.
      *
      * A rental save carries it as userProfile.idNumber and their backend answers
@@ -3622,6 +3629,20 @@ export async function buildApiTools(
      * a stray 1 would open Noqodi under a "Pay with Card" button. With UAE Pay the
      * card on file is N-Genius's token and means nothing there, so it is dropped.
      */
+    if (/(rental_save|renewal_save)$/i.test(toolName) && opts.payChoiceRequired?.()) {
+      void audit({
+        agentId,
+        conversationId: opts.conversationId,
+        actor: "system",
+        action: "save_blocked_no_pay_choice",
+        payload: { tool: toolName, path: entry.op.path, response: "REFUSED LOCALLY: UAE PAY leads on this agent and no way to pay is recorded yet" },
+      }).catch(() => {});
+      return {
+        result:
+          "HOW TO PAY IS NOT RECORDED YET, so NOTHING has been saved or charged — nothing is wrong. On this agent the customer chooses before the order is created, because the save opens the payment on the way chosen. Show the ```summary block and the Before payment ```toggles card now (the terms_accepted tickbox and the usual switches) ending `confirm: Pay AED <total> with UAE PAY | Pay AED <total> with Card` (Arabic: `confirm: ادفع AED <total> عبر UAE PAY | ادفع AED <total> بالبطاقة`), and save only after they confirm: their tap records payment_method for you. Do not call the save tool again in this reply.",
+        isError: true,
+      };
+    }
     if (/(rental_save|renewal_save)$/i.test(toolName) && opts.backendUaePay) {
       const wantUaePay = opts.backendUaePay();
       if (wantUaePay && !opts.authenticated) {
@@ -4060,6 +4081,10 @@ export async function buildApiTools(
                     const hit = periods.find((p) => p.years === years) ?? periods[0];
                     return hit && Number.isFinite(hit.price) ? hit.price : null;
                   },
+                  // UAE PAY for a signed-in customer opens a REAL UAE Pay (UAT)
+                  // payment through the agent's binding (2026-12-15); the
+                  // card keeps the mock checkout. Same gate as the live save.
+                  uaePay: () => Boolean(opts.authenticated) && Boolean(opts.backendUaePay?.()),
                 }
               : undefined
           )
@@ -4921,8 +4946,10 @@ export async function buildApiTools(
           // N-Genius states it in the minor unit: 67000 fils is AED 670.00. The
           // chat card said AED 700 for this order because the model added up
           // priceDetails and counted the first agent, whose line is Inclusive.
-          const minor = Number(g?.niOrderResult?.amount?.value);
-          const cur = String(g?.niOrderResult?.amount?.currencyCode ?? "AED");
+          // A save that opened UAE Pay carries no N-Genius order; the sandbox
+          // states the amount beside the link instead (2026-12-15).
+          const minor = Number(g?.niOrderResult?.amount?.value ?? g?.amount?.value);
+          const cur = String(g?.niOrderResult?.amount?.currencyCode ?? g?.amount?.currencyCode ?? "AED");
           gatewayPayment = {
             url: String(g.paymentUrl),
             reference: String(g.referenceNumber),
@@ -4956,6 +4983,22 @@ export async function buildApiTools(
                * would call this renewal unpaid.
                */
               `\n\nTHE RENEWAL IS RECORDED. The customer has ALREADY PAID on our UAE PAY checkout, which has settled. This response also carries a paymentUrl Emirates Post opened on THEIR gateway: IGNORE it — do NOT show a pay block, do NOT ask them to pay again, and do NOT call the confirm tool, which reads their gateway and would report this payment as unpaid. Give the customer the order reference from this response, the new expiry date and the receipt, and say the renewal is recorded.`),
+      };
+    }
+    /**
+     * THE PAYMENT THIS SAVE OPENED IS UAE PAY'S (2026-12-15). Said in the result,
+     * because the model labels the pay block from what it remembers choosing, and
+     * where UAE PAY is the default it may have chosen nothing: a save made before
+     * the Before-payment card, with no method recorded, opens UAE PAY for a
+     * signed-in customer, and a "Pay with Card" button over UAE Pay's page is a
+     * customer who thinks their card details are about to be asked for.
+     */
+    if (!res.isError && /(rental_save|guest_renewal_save)$/i.test(toolName) && gatewayPayment && opts.backendUaePay?.()) {
+      res = {
+        ...res,
+        result:
+          res.result +
+          "\n\nTHIS PAYMENT IS OPEN ON UAE PAY (the customer's choice, or this agent's default). Label the pay block `Pay AED <total> with UAE PAY` (Arabic: `ادفع AED <total> عبر UAE PAY`), never \"with Card\", and record collect_field(payment_method, uaepay) if it is not recorded yet. The way to pay is now fixed for this order.",
       };
     }
     /**

@@ -141,6 +141,14 @@ export const AgentDefinition = z.object({
          * Rental/Save took it). Absent or true: offered wherever it is enabled.
          */
         renewals: z.boolean().optional(),
+        /**
+         * The way to pay the agent leads with (2026-12-15). Where a journey
+         * offers a choice, this method is named first and is the one recorded
+         * when the customer has not said otherwise — the A2A sandbox leads
+         * with UAE Pay, as PMO's team asked. At most one method carries it;
+         * absent everywhere, the card leads as it always has.
+         */
+        default: z.boolean().optional(),
       })
     )
     .default([]),

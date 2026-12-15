@@ -386,6 +386,15 @@ interface Decision {
   text: string;
 }
 
+/** UAE Pay's hosted page — the UAT or the live one — by host, since the case keeps no provider. */
+function isUaePayUrl(url: string | null | undefined): boolean {
+  try {
+    return /(?:^|\.)(?:uaepay\.ae|noqodi\.com)$/i.test(new URL(String(url ?? "")).hostname);
+  } catch {
+    return false;
+  }
+}
+
 function decide(input: {
   ctx: A2AContext;
   row: Row;
@@ -424,25 +433,35 @@ function decide(input: {
   if (owes && paymentRef && paymentRef !== knownPaymentRef) {
     const url = turn.paymentInitiated?.link ?? pay?.url ?? gw?.url ?? state?.payment?.link ?? null;
     const amount = turn.paymentInitiated?.amount ?? gw?.amount ?? state?.payment?.amount ?? null;
+    // UAE Pay's hosted page, which the sandbox opens for real (2026-12-15):
+    // named as such, and with no settle endpoint — it is completed on UAE Pay.
+    const onUaePay = turn.paymentInitiated?.provider === "uaepay" || isUaePayUrl(url);
     artifacts.push({
       artifactId: newId(),
       name: "payment-request",
-      description: "A payment the customer must make before the request completes. Open `url` to pay; in the sandbox, POST to `sandbox.settleUrl` to settle it without a browser.",
+      description:
+        "A payment the customer must make before the request completes. Open `url` to pay; in the sandbox, a mock-checkout payment can instead be settled with a POST to `sandbox.settleUrl`, while a UAE Pay payment is completed on UAE Pay's UAT page.",
       parts: [
         dataPart({
           reference: paymentRef,
           amount,
           currency: "AED",
           url: url ? absolute(url, ctx.origin) : null,
-          provider: turn.paymentInitiated?.provider ?? (gw ? "emirates-post-gateway" : null),
-          method: turn.paymentInitiated?.method ?? (state?.data?.payment_method as string | undefined) ?? null,
+          provider: turn.paymentInitiated?.provider ?? (onUaePay ? "uaepay" : gw ? "emirates-post-gateway" : null),
+          method: turn.paymentInitiated?.method ?? (state?.data?.payment_method as string | undefined) ?? (onUaePay ? "uaepay" : null),
           ...(ctx.entry.sandbox
-            ? {
-                sandbox: {
-                  settleUrl: `${ctx.origin}/a2a/${ctx.entry.key}/sandbox/payments/${encodeURIComponent(paymentRef)}/settle`,
-                  note: "Sandbox only. No money moves; the order is marked paid and the task continues by itself.",
-                },
-              }
+            ? onUaePay
+              ? {
+                  sandbox: {
+                    note: "UAE Pay UAT (no real money). Open `url` and complete the payment with UAE Pay's test credentials; when UAE Pay redirects back, the outcome is verified with UAE Pay and the task continues by itself. There is no settle endpoint for a UAE Pay payment.",
+                  },
+                }
+              : {
+                  sandbox: {
+                    settleUrl: `${ctx.origin}/a2a/${ctx.entry.key}/sandbox/payments/${encodeURIComponent(paymentRef)}/settle`,
+                    note: "Sandbox only. No money moves; the order is marked paid and the task continues by itself.",
+                  },
+                }
             : {}),
         }),
       ],

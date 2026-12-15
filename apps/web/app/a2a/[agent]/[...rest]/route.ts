@@ -20,6 +20,8 @@ import { buildAgentCard } from "@/lib/a2a/catalogue";
 import { handleStream, handleUnary } from "@/lib/a2a/service";
 import { getTask } from "@/lib/a2a/tasks";
 import { POST as webhookPost } from "@/app/api/payments/webhook/route";
+import { eq } from "drizzle-orm";
+import { getDb, payments } from "@dialog/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -80,7 +82,20 @@ async function handle(req: Request, { params }: Params): Promise<Response> {
       } catch {
         /* no body: paid */
       }
-      if (!/^SBX-/.test(reference)) throw new A2AError("InvalidParamsError", "only sandbox payment references (SBX-…) can be settled here", { reference });
+      if (!/^SBX-/.test(reference)) {
+        // A UAE Pay payment the sandbox opened for real (2026-12-15) is paid on
+        // UAE Pay's page and verified with UAE Pay; marking it paid here would
+        // leave our books and theirs disagreeing about a test payment.
+        const [row] = await getDb().select({ provider: payments.provider }).from(payments).where(eq(payments.reference, reference)).limit(1);
+        if (row?.provider === "uaepay") {
+          throw new A2AError(
+            "UnsupportedOperationError",
+            "this payment is open on UAE Pay (UAT): complete it on the payment-request artifact's `url` with UAE Pay's test credentials, and the task continues by itself when UAE Pay redirects back. Only mock-checkout payments (SBX-…) can be settled here.",
+            { reference, provider: "uaepay" }
+          );
+        }
+        throw new A2AError("InvalidParamsError", "only sandbox payment references (SBX-…) can be settled here", { reference });
+      }
       const raw = JSON.stringify({ reference, outcome, gatewayRef: `sandbox-${Date.now().toString(36)}` });
       const secret = process.env.PAYMENT_WEBHOOK_SECRET;
       const headers = new Headers({ "content-type": "application/json" });

@@ -57,6 +57,30 @@ const completedWith = (journey: string) => (t: Task) => {
   return { ok, why: `state ${t.status.state}, outcome ${JSON.stringify(o ?? null).slice(0, 160)}` };
 };
 
+/**
+ * A UAE PAY payment is real — UAE Pay's UAT page — so the script cannot pay it.
+ * The journey is judged at the payment request: it must be UAE Pay's, named as
+ * such, with UAE Pay's hosted page as the link and no settle endpoint.
+ */
+const awaitingUaePay = (journey: string) => (t: Task) => {
+  const pay = t.artifacts?.find((a) => a.name === "payment-request")?.parts[0]?.data as
+    | { provider?: string; method?: string; url?: string; reference?: string; sandbox?: { settleUrl?: string } }
+    | undefined;
+  let host = "";
+  try {
+    host = new URL(String(pay?.url ?? "")).hostname;
+  } catch {
+    /* no url */
+  }
+  const ok =
+    t.metadata?.awaiting === "payment" &&
+    pay?.provider === "uaepay" &&
+    /uaepay\.ae$|noqodi\.com$/i.test(host) &&
+    !pay?.sandbox?.settleUrl &&
+    /^[0-9a-f-]{36}$/i.test(String(pay?.reference ?? ""));
+  return { ok, why: `state ${t.status.state}, awaiting ${String(t.metadata?.awaiting)}, journey ${journey}, payment ${JSON.stringify(pay ?? null).slice(0, 220)}` };
+};
+
 const JOURNEYS: Journey[] = [
   {
     id: "personal-renewal-signed-in",
@@ -65,6 +89,24 @@ const JOURNEYS: Journey[] = [
     opening: "I'd like to renew my PO Box 50500 in Dubai.",
     customer: "You are Ahmed Al Mansoori, signed in. Renew box 50500 in Dubai for one year on the same bundle. Pay by card. Accept the terms. Decline extras like auto-renewal or saving your card. Your mobile and email on file are correct.",
     expect: completedWith("personal_po_box_renewal"),
+  },
+  {
+    id: "personal-renewal-signed-in-uaepay",
+    persona: "ahmed-al-mansoori",
+    locale: "en",
+    opening: "Renew my PO Box 61208 in Sharjah for one more year, same bundle and options.",
+    customer:
+      "You are Ahmed Al Mansoori, signed in. Renew box 61208 in Sharjah for one year on the same bundle. When the Before payment card offers 'Pay AED … with UAE PAY | Pay AED … with Card', reply with the UAE PAY button's text exactly. Accept the terms. Decline auto-renewal. Your details on file are correct.",
+    expect: awaitingUaePay("personal_po_box_renewal"),
+  },
+  {
+    id: "personal-renewal-signed-in-default-way",
+    persona: "ahmed-al-mansoori",
+    locale: "en",
+    opening: "I'd like to renew my PO Box 27845 in Dubai.",
+    customer:
+      "You are Ahmed Al Mansoori, signed in. Renew box 27845 in Dubai for one year on the same bundle. When asked to confirm before payment, do NOT name a payment method: reply 'Continue to payment.' Accept the terms. Keep auto-renewal as it is. Your details on file are correct.",
+    expect: awaitingUaePay("personal_po_box_renewal"),
   },
   {
     id: "personal-renewal-guest",
@@ -258,7 +300,13 @@ async function run(j: Journey): Promise<Result> {
     if (task.status.state === "TASK_STATE_COMPLETED" || task.status.state === "TASK_STATE_FAILED" || task.status.state === "TASK_STATE_CANCELED") break;
 
     // A payment to make: settle it the way an integrator would in the sandbox, then wait for the task to move on.
-    const pay = task.artifacts?.find((a) => a.name === "payment-request")?.parts[0]?.data as { reference?: string; sandbox?: { settleUrl?: string } } | undefined;
+    const pay = task.artifacts?.find((a) => a.name === "payment-request")?.parts[0]?.data as { reference?: string; provider?: string; sandbox?: { settleUrl?: string } } | undefined;
+    // A UAE Pay payment (2026-12-15) is paid on UAE Pay's UAT page, which no
+    // script can do: the journey ends here and is judged on the request.
+    if (task.metadata?.awaiting === "payment" && pay && !pay.sandbox?.settleUrl) {
+      transcript += `(payment ${pay.reference} on ${pay.provider ?? "?"}: no settle endpoint — the run stops at the payment request)\n`;
+      break;
+    }
     if (task.metadata?.awaiting === "payment" && pay?.sandbox?.settleUrl && !settled) {
       settled = true;
       const s = await fetch(pay.sandbox.settleUrl, { method: "POST", headers: { "content-type": "application/json", "x-api-key": KEY }, body: '{"outcome":"paid"}' });

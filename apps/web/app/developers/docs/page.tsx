@@ -723,8 +723,25 @@ export default function DocsPage() {
                   <code>ahmed-al-mansoori</code>
                 </td>
                 <td>
-                  Signed in via UAE PASS. Emirates ID on file. Two PO Boxes: <strong>50500</strong> in Dubai (MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off) and <strong>33417</strong> in Abu Dhabi (MyBox, AED 300 a
-                  year, expired 20 days ago and still within the grace period, auto-renewal on, a saved card). The expiry dates are relative to today, so both cases hold whenever you test. Use for renewals, management and a new rental as an existing customer.
+                  Signed in via UAE PASS. Emirates ID on file. Five PO Boxes (three added 15 December 2026):
+                  <ul>
+                    <li>
+                      <strong>50500</strong>, Dubai — MyHome, AED 695 a year, active, expires 30 days from today, auto-renewal off, no saved card.
+                    </li>
+                    <li>
+                      <strong>33417</strong>, Abu Dhabi — MyBox, AED 300 a year, expired 20 days ago and still within the grace period, auto-renewal on, a saved card.
+                    </li>
+                    <li>
+                      <strong>61208</strong>, Sharjah — MyHome, AED 695 a year, expires in 7 days, auto-renewal off, a saved card.
+                    </li>
+                    <li>
+                      <strong>27845</strong>, Dubai — MyHome Intensive, AED 995 a year, expires in 120 days (an early renewal), auto-renewal on.
+                    </li>
+                    <li>
+                      <strong>48190</strong>, Ajman — MyBox, AED 300 a year, expired 5 days ago, within the grace period, auto-renewal off.
+                    </li>
+                  </ul>
+                  The expiry dates are relative to today, so every case holds whenever you test. Use for renewals, management and a new rental as an existing customer.
                 </td>
               </tr>
               <tr>
@@ -763,12 +780,30 @@ export default function DocsPage() {
         {/* 9 ───────────────────────────────────────────────────────────── */}
         <Section id="payments" title="Payments in the sandbox">
           <p>
-            When a journey reaches its payment, the sandbox records the order with a simulated Emirates Post call and opens a payment on our mock checkout. The reply carries a <code>pay</code> block,
-            the task gains a <code>payment-request</code> artifact, and <code>metadata.awaiting</code> becomes <code>"payment"</code>. The task stays <code>TASK_STATE_INPUT_REQUIRED</code>: there is nothing to
-            say until the payment is made.
+            When a journey reaches its payment, the sandbox records the order with a simulated Emirates Post call and opens its payment. The reply carries a <code>pay</code> block, the task gains a{" "}
+            <code>payment-request</code> artifact, and <code>metadata.awaiting</code> becomes <code>"payment"</code>. The task stays <code>TASK_STATE_INPUT_REQUIRED</code>: there is nothing to say until the
+            payment is made.
           </p>
-          <DocsCode code={S.paymentRequestArtifact} title="payment-request artifact" lang="json" />
-          <h3>Two ways to pay</h3>
+          <h3>Two payment methods: UAE PAY (default) and the card</h3>
+          <p>
+            A signed-in customer&rsquo;s <em>Before payment</em> card ends with two buttons, <strong>UAE PAY first</strong>: <code>confirm: Pay AED &lt;total&gt; with UAE PAY | Pay AED &lt;total&gt; with Card</code>. Send the
+            button&rsquo;s text as the next message. A confirm that names neither (&ldquo;Continue to payment&rdquo;) is taken as UAE PAY, the sandbox&rsquo;s default since 15 December 2026. Guests pay with the card: Emirates
+            Post takes UAE PAY for signed-in customers only.
+          </p>
+          <ul>
+            <li>
+              <strong>UAE PAY</strong> is real: the sandbox opens the payment on UAE Pay&rsquo;s <strong>UAT</strong> (the federal UAE PAY platform, Noqodi) through the same integration Mira uses on staging. The artifact&rsquo;s{" "}
+              <code>provider</code> is <code>"uaepay"</code>, <code>url</code> is UAE Pay&rsquo;s hosted payment page and <code>reference</code> is the merchant request id. Open <code>url</code> and pay with UAE Pay&rsquo;s UAT test
+              credentials; when UAE Pay redirects back, the outcome is verified with UAE Pay&rsquo;s inquiry API and the task continues by itself. There is <strong>no settle endpoint</strong> for a UAE Pay payment: posting to{" "}
+              <code>sandbox/payments/&lt;reference&gt;/settle</code> for one is refused with <code>-32004</code>. No real money moves on the UAT.
+            </li>
+            <li>
+              <strong>Card</strong> payments open on our mock checkout (Emirates Post&rsquo;s own card gateway needs their session). The artifact&rsquo;s <code>provider</code> is <code>"emirates-post-gateway"</code>, the reference is
+              prefixed <code>SBX-</code>, and the artifact carries <code>sandbox.settleUrl</code>.
+            </li>
+          </ul>
+          <DocsCode code={S.paymentRequestArtifact} title="payment-request artifact (UAE PAY)" lang="json" />
+          <h3>Paying a card payment in the sandbox</h3>
           <ol>
             <li>
               Open <code>url</code> in a browser. The mock checkout shows the amount and a &ldquo;Pay now&rdquo; button (and a cancel). This is what a customer would see in the sandbox.
@@ -789,7 +824,8 @@ export default function DocsPage() {
             A <strong>failed</strong> outcome marks the payment failed and leaves the task where it is, waiting for a payment. Send a message to carry on with the agent, or cancel the task.
           </p>
           <p>
-            No money moves. The payment references are prefixed <code>SBX</code> and the order numbers <code>SBX</code> as well; neither exists at Emirates Post.
+            No money moves. Card payment references are prefixed <code>SBX</code>, UAE PAY references are UAE Pay UAT merchant request ids, and the order numbers are prefixed <code>SBX</code>; no order exists at
+            Emirates Post.
           </p>
         </Section>
 
@@ -813,7 +849,8 @@ export default function DocsPage() {
                 </td>
                 <td>A payment must be made</td>
                 <td>
-                  <code>reference</code>, <code>amount</code>, <code>currency</code>, <code>url</code>, <code>provider</code>, <code>method</code>, <code>sandbox.settleUrl</code>, <code>sandbox.note</code>
+                  <code>reference</code>, <code>amount</code>, <code>currency</code>, <code>url</code>, <code>provider</code> (<code>"uaepay"</code> or <code>"emirates-post-gateway"</code>), <code>method</code>,{" "}
+                  <code>sandbox.note</code>, and for a card payment <code>sandbox.settleUrl</code>
                 </td>
               </tr>
               <tr>
@@ -1090,7 +1127,8 @@ export default function DocsPage() {
               <strong>No real data of real people.</strong> Use the personas. Do not send the names, Emirates IDs, contact details or box numbers of real customers.
             </li>
             <li>
-              <strong>No money moves.</strong> Payments are simulated; references and order numbers are prefixed <code>SBX</code>.
+              <strong>No money moves.</strong> Card payments are simulated (references and order numbers prefixed <code>SBX</code>); UAE PAY payments run on UAE Pay&rsquo;s UAT, a test environment, with test
+              credentials only.
             </li>
             <li>
               <strong>Data may be reset.</strong> Sandbox tasks, conversations and payments can be cleared without notice. Do not rely on them persisting.
@@ -1120,6 +1158,18 @@ export default function DocsPage() {
               </tr>
             </thead>
             <tbody>
+              <tr>
+                <td>2026-12-15</td>
+                <td>
+                  UAE PAY in the sandbox, as the default payment method: a signed-in customer&rsquo;s pay step offers UAE PAY first and the card second, and a UAE PAY payment is a real payment on UAE Pay&rsquo;s UAT
+                  (artifact <code>provider: "uaepay"</code>, no settle endpoint; the task continues when UAE Pay redirects back). Three more PO Boxes on the <code>ahmed-al-mansoori</code> persona: 61208 Sharjah, 27845
+                  Dubai, 48190 Ajman. Agent version 2026.12.15.
+                </td>
+              </tr>
+              <tr>
+                <td>2026-12-10</td>
+                <td>The persona&rsquo;s box expiry dates became relative to today (one active, one in the grace period, on any day).</td>
+              </tr>
               <tr>
                 <td>2026-10-15</td>
                 <td>

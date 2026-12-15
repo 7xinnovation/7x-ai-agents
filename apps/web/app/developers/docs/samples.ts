@@ -386,19 +386,18 @@ export const authRequired = `// 1. A guest asks for something that needs the cus
 export const paymentRequestArtifact = `{
   "artifactId": "3b1c7e2d-9f4a-4b6c-8d0e-1f2a3b4c5d6e",
   "name": "payment-request",
-  "description": "A payment the customer must make before the request completes. Open \`url\` to pay; in the sandbox, POST to \`sandbox.settleUrl\` to settle it without a browser.",
+  "description": "A payment the customer must make before the request completes. Open \`url\` to pay; in the sandbox, a mock-checkout payment can instead be settled with a POST to \`sandbox.settleUrl\`, while a UAE Pay payment is completed on UAE Pay's UAT page.",
   "parts": [
     {
       "data": {
-        "reference": "SBX-MGQ3K2A1-7F2Q",
+        "reference": "b18b6f89-4c2e-4a7d-9e31-5f0c2d8a7b16",
         "amount": 695,
         "currency": "AED",
-        "url": "{{HOST}}/api/payments/mock-checkout?ref=SBX-MGQ3K2A1-7F2Q&caseId=…&lang=en",
-        "provider": "emirates-post-gateway",
-        "method": "card",
+        "url": "https://uat-pay.uaepay.ae/…?paymentRequestToken=…",
+        "provider": "uaepay",
+        "method": "uaepay",
         "sandbox": {
-          "settleUrl": "{{HOST}}/a2a/po-box-sandbox/sandbox/payments/SBX-MGQ3K2A1-7F2Q/settle",
-          "note": "Sandbox only. No money moves; the order is marked paid and the task continues by itself."
+          "note": "UAE Pay UAT (no real money). Open \`url\` and complete the payment with UAE Pay's test credentials; when UAE Pay redirects back, the outcome is verified with UAE Pay and the task continues by itself. There is no settle endpoint for a UAE Pay payment."
         }
       },
       "mediaType": "application/json"

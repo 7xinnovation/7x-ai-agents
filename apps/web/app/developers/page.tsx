@@ -103,7 +103,7 @@ function Landing({ origin }: { origin: string }) {
     ["Bindings", "JSON-RPC 2.0, HTTP+JSON, server-sent events"],
     ["Authentication", "OAuth 2.0 client credentials, or an API key"],
     ["Agent", <span key="a" className="mono text-[12.5px]">/a2a/{agent.key}</span>],
-    ["Environment", "Staging. Emirates Post reference data, simulated orders, mock payments"],
+    ["Environment", "Staging. Emirates Post reference data, simulated orders, UAE PAY on UAE Pay's UAT (default) and a mock card checkout"],
     ["Access", "By invitation from 7X"],
   ];
   const steps: { title: string; text: string; code: string; codeTitle: string }[] = [
@@ -141,7 +141,7 @@ function Landing({ origin }: { origin: string }) {
     },
     {
       title: "Follow it to completion",
-      text: "Answer the agent's questions in the same task, settle the sandbox payment, and read the outcome from the task's artifacts.",
+      text: "Answer the agent's questions in the same task, pay on UAE Pay's UAT or settle the mock card payment, and read the outcome from the task's artifacts.",
       codeTitle: "GetTask",
       code: `curl ${origin}/a2a/${agent.key} \\
   -H "Authorization: Bearer $ACCESS_TOKEN" \\
