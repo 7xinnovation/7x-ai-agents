@@ -1647,6 +1647,12 @@ export async function buildApiTools(
   getGatewayPayment: () => { url: string; reference: string; orderNo: string | null; amount?: number | null; openedAt?: string | null; gatewayOrderId?: string | null; paidAt?: string | null } | null;
   /** Whether a PO Box order save (rental or renewal) was sent this turn, whatever came back. */
   saveAttempted: () => boolean;
+  /**
+   * The case was started over mid-turn (engine startOver): forget the hold, the
+   * payment and the boxes it was seeded with, or the end of the turn writes the
+   * old order back onto the new case.
+   */
+  forgetCase: () => void;
 }> {
   const integrations = (await listIntegrations(agentId)).filter((i) => i.enabled);
   const tools: Anthropic.Tool[] = [];
@@ -5727,6 +5733,15 @@ export async function buildApiTools(
     getGatewayPayment: () => gatewayPayment,
     saveAttempted: () => saveAttempts > 0,
     getGsbCompanies: () => [...gsbCompanies],
+    forgetCase: () => {
+      lastHold = null;
+      gatewayPayment = null;
+      offeredBoxIds = [];
+      for (const k of Object.keys(offeredBoxAt)) delete offeredBoxAt[k];
+      for (const k of Object.keys(uniqueByNumber)) delete uniqueByNumber[k];
+      lastPriced = null;
+      knownExpiry = null;
+    },
   };
 }
 

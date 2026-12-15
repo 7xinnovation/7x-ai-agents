@@ -1091,6 +1091,12 @@ function ChatToggles({
     ...(defaultOn ? Object.fromEntries(items.filter((it) => !isCheck(it)).map((it) => [it.key, true])) : {}),
     ...Object.fromEntries(items.filter((it) => !isCheck(it) && (onKeys ?? []).includes(it.key)).map((it) => [it.key, true])),
   }));
+  /**
+   * SENT IS FINAL (prod 15 Dec 2026). The switches stayed live after "Pay with
+   * Card", so "Save my card" could be turned off with the order already sent as
+   * Yes: the screenshot showed it off, Emirates Post had saveCreditCard true.
+   */
+  const [sent, setSent] = React.useState(false);
   if (!items.length) return null;
   const allOn = (required.length ? required : items).every((it) => on[it.key]);
   // The button is not offered until the acknowledgment is made. Disabled was not
@@ -1103,10 +1109,12 @@ function ChatToggles({
     // reads clean.
     const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
     const summary = items.map((it) => `${plain(it.label)}: ${on[it.key] ? "Yes" : "No"}`).join(". ");
+    if (sent) return;
+    setSent(true);
     onSelect(`${summary}. ${label}.`);
   };
   return (
-    <div className={`dlg-toggles${checkbox ? " is-checkbox" : ""}`}>
+    <div className={`dlg-toggles${checkbox ? " is-checkbox" : ""}${sent ? " is-sent" : ""}`}>
       {title ? <div className="dlg-toggles-title">{title}</div> : null}
       {items.map((it) => (
         <button
@@ -1114,8 +1122,9 @@ function ChatToggles({
           type="button"
           role={isCheck(it) ? "checkbox" : "switch"}
           aria-checked={!!on[it.key]}
+          aria-disabled={sent || undefined}
           className={`dlg-toggle${on[it.key] ? " is-on" : ""}${isCheck(it) ? " is-checkbox-row" : ""}`}
-          onClick={() => setOn((s) => ({ ...s, [it.key]: !s[it.key] }))}
+          onClick={() => { if (!sent) setOn((s) => ({ ...s, [it.key]: !s[it.key] })); }}
         >
           {isCheck(it) ? (
             <span className="dlg-checkbox-box" aria-hidden="true">
@@ -1144,7 +1153,7 @@ function ChatToggles({
       {showConfirm ? (
         <div className="dlg-toggles-confirms">
           {confirmLabels.map((label) => (
-            <button key={label} type="button" className="dlg-toggles-confirm" onClick={() => submit(label)}>{label}</button>
+            <button key={label} type="button" className="dlg-toggles-confirm" disabled={sent} onClick={() => submit(label)}>{label}</button>
           ))}
         </div>
       ) : null}

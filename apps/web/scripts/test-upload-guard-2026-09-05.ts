@@ -22,7 +22,7 @@ const run = (text: string, chunk = 1000) => {
   return out + g.flush();
 };
 
-const already = "_Already uploaded: **Trade License / Initial Approval** — Trade License Main 697670 - 2025 - 2026.pdf. Nothing to do here._";
+const already = "Already uploaded: **Trade License / Initial Approval** — Trade License Main 697670 - 2025 - 2026.pdf. Nothing to do here.";
 
 eq("the block becomes an answer",
   run("Let's start with the Trade License.\n```upload\nkey: trade_license\n```\nThen we continue."),
@@ -47,7 +47,7 @@ for (const size of [1, 3, 9, 40]) {
 }
 eq("no file name, still answered",
   replaceCollected("```upload\nkey: x\n```", () => ({ label: "Passport" })),
-  "_Already uploaded: **Passport**. Nothing to do here._");
+  "Already uploaded: **Passport**. Nothing to do here.");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

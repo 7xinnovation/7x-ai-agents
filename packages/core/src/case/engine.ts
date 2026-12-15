@@ -27,7 +27,7 @@ function journeyFields(journey: Journey): FieldDef[] {
  * here because that is where everything already imports it from.
  */
 export { evalCondition } from "@dialog/config";
-import { evalCondition, withPartnerTypes } from "@dialog/config";
+import { evalCondition, withPartnerTypes, emptyCase } from "@dialog/config";
 
 export interface FieldValidationError {
   key: string;
@@ -282,6 +282,62 @@ export function documentsAwaitingExpiry(agent: AgentDefinition, state: CaseState
 /** Update payment state on the case. */
 export function setPayment(state: CaseState, payment: Partial<CaseState["payment"]>): CaseState {
   return { ...state, payment: { ...state.payment, ...payment } };
+}
+
+/**
+ * A NEW JOURNEY AFTER A FINISHED ONE STARTS FROM A CLEAN CASE (15 Dec 2026).
+ *
+ * A conversation has one case, and a customer can come back to the same chat
+ * for days. Production 15 Dec: a chat begun on 7 Dec for a personal rental at
+ * Dubai Central, one year, with a representative, was reused for a corporate
+ * rental in Abu Dhabi, two years, a different representative. The case still
+ * held the first rental's answers, so:
+ *   - the reservation was "corrected" back to the old one-year term
+ *     (AED 2,565 charged for a 4,095 order),
+ *   - the breakdown said Dubai Central for an Abu Dhabi box,
+ *   - the old representative's Emirates ID showed as "already uploaded" with no
+ *     way to upload the new one, and the old representative was notified,
+ *   - a renewal started next in the same chat priced its pay button off the
+ *     rental's hold (AED 2,565 for a 300 renewal).
+ *
+ * So once a case has been submitted, starting a DIFFERENT journey, or the same
+ * one again after it was paid, begins a new case. Unpaid and the same journey is
+ * a retry of that order ("give me a new payment link") and keeps everything.
+ */
+export const CASE_STARTED_KEY = "__case_started_at";
+
+/** What a returning customer keeps: who they are, not what they ordered. */
+const CARRIED_ACROSS_CASES = ["__authenticated_at", "__verified_emirates_id", "contact_name", "contact_email", "contact_phone"];
+
+export function previousJourneyFinished(state: CaseState, nextJourneyKey: string, now: Date = new Date()): boolean {
+  if (state.status !== "submitted" && !state.reference) return false;
+  if (!state.journeyKey) return false;
+  if (state.journeyKey !== nextJourneyKey) return true;
+  // The same journey again is a new order only once the last one is paid on
+  // Emirates Post's gateway, and not in the minutes after: the receipt and the
+  // confirmation are still being written then. EPGL's own `payment` is left out
+  // on purpose: its documents can follow the payment under the same journey.
+  const st = state as CaseState & { hold?: { paidAt?: string | null } | null; gatewayPayment?: { paidAt?: string | null } | null };
+  const paidAt = st.gatewayPayment?.paidAt ?? st.hold?.paidAt ?? null;
+  const t = paidAt ? Date.parse(paidAt) : NaN;
+  return Number.isFinite(t) && now.getTime() - t > 15 * 60_000;
+}
+
+/**
+ * A fresh case for the next journey. `carry` names extra data keys to keep —
+ * the server's renewal switch keeps the box and period the customer just chose.
+ */
+export function startOver(state: CaseState, carry: string[] = [], now: Date = new Date()): CaseState {
+  const keep = new Set([...CARRIED_ACROSS_CASES, ...carry]);
+  const data: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(state.data ?? {})) if (keep.has(k) && v !== undefined) data[k] = v;
+  data[CASE_STARTED_KEY] = now.toISOString();
+  return {
+    ...emptyCase(),
+    // Once per customer, not once per order.
+    pulsedAt: state.pulsedAt ?? null,
+    data: data as CaseState["data"],
+  };
 }
 
 /** Set the active journey and reset step to the first. */

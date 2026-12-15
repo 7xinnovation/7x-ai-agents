@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod/v3";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Locale, tr, type AgentDefinition, type CaseState } from "@dialog/config";
-import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry, resolveModel } from "@dialog/core";
+import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry, resolveModel, previousJourneyFinished, startOver, CASE_STARTED_KEY } from "@dialog/core";
 import { randomUUID } from "node:crypto";
 import { getDb, payments, documents as documentsTable, documentBlobs, apiCalls } from "@dialog/db";
 import { and, desc, eq, ilike } from "drizzle-orm";
@@ -3025,7 +3025,19 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     }
     const key = corporate ? "corporate_po_box_renewal" : "personal_po_box_renewal";
     if (agent.definition.journeys.some((j) => j.key === key)) {
-      session.state = await mutateCase(session.caseId, (st: CaseState) => (st.journeyKey && !(fromRental && /rental/i.test(st.journeyKey)) ? st : { ...st, journeyKey: key }));
+      let startedOver = false;
+      session.state = await mutateCase(session.caseId, (st: CaseState) => {
+        if (st.journeyKey && !(fromRental && /rental/i.test(st.journeyKey))) return st;
+        // A rental already ordered is finished: the renewal gets its own case,
+        // keeping only what the customer just told us about THIS box. Without
+        // it the renewal's pay button carried the rental's AED 2,565 (15 Dec).
+        if (previousJourneyFinished(st, key)) {
+          startedOver = true;
+          return { ...startOver(st, ["po_box_number", "renewal_period"]), journeyKey: key };
+        }
+        return { ...st, journeyKey: key };
+      });
+      if (startedOver) apiTools.forgetCase();
       liveState = session.state;
       await audit({ agentId: agent.id, conversationId: session.conversationId, actor: "system", action: "renewal_journey_set_by_server", payload: { journey: key, from: fromRental ? "rental" : null } });
     }
@@ -4864,7 +4876,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
            * was a button we offered them. Their own words, never the model's:
            * the offer is not the acceptance.
            */
-          !isPulse && !isPaymentSettled && !isDocumentUploaded && asksToReplace(body.userMessage)
+          // ...or said they cannot find where to upload (prod 15 Dec: "Can't
+          // find the attachment button or box" got "already on file").
+          !isPulse && !isPaymentSettled && !isDocumentUploaded && (asksToReplace(body.userMessage) || asksHowToUpload(body.userMessage))
         );
         /**
          * A FIELD KEY IS NOT A NAME THE CUSTOMER KNOWS. `partner_1_passport`
@@ -5153,7 +5167,13 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           // arrive, because the per-partner identity documents are conditioned on
           // it and the customer is asked for them in the same turn — see
           // withPartnerTypes.
-          if (ev.type === "case") finalState = liveState = withPartnerTypes(ev.state);
+          if (ev.type === "case") {
+            // set_journey started the case over: the tools must forget the old
+            // order too, or the end of the turn writes its hold straight back.
+            const startedNow = (ev.state.data as Record<string, unknown>)?.[CASE_STARTED_KEY];
+            if (startedNow && startedNow !== (liveState.data as Record<string, unknown>)?.[CASE_STARTED_KEY]) apiTools.forgetCase();
+            finalState = liveState = withPartnerTypes(ev.state);
+          }
           else if (ev.type === "done") {
             finalState = liveState = ev.state;
             // The round's own text is the fallback for a turn that streamed

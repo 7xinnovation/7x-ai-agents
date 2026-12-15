@@ -193,7 +193,10 @@ export function replaceCollected(
   // half-rewriting an ask that is still genuine.
   if (done.length !== keys.length) return block;
   const lines = done.map(
-    ([, d]) => `_Already uploaded: **${d!.label}**${d!.fileName ? ` — ${d!.fileName}` : ""}. Nothing to do here._`
+    // No italics around it: the chat's inline renderer does not nest, so the
+    // bold inside an _italic_ line reached the customer as literal asterisks
+    // (prod 15 Dec, "**Agent Emirates ID (front)**").
+    ([, d]) => `Already uploaded: **${d!.label}**${d!.fileName ? ` — ${d!.fileName}` : ""}. Nothing to do here.`
   );
   return lines.join("\n");
 }
