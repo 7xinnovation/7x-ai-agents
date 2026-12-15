@@ -4976,8 +4976,12 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         );
         // The invoiced figure outranks the rental hold: on EPGL there is no hold,
         // and until this the guard was armed with null on every EPGL turn.
+        // ...and a rental hold never prices a RENEWAL (prod 15 Dec): a friend's
+        // renewal begun in a chat still holding a rental's AED 2,565 had its card
+        // total and its pay button's "amount:" rewritten to 2,565 for a 300 order.
+        const renewalTurn = () => /renewal/i.test(liveState.journeyKey ?? "") || apiTools.renewalSeen();
         const totalGuard = proseTotalGuard(() =>
-          epglInvoiced.amount > 0 ? epglInvoiced.amount : apiTools.getLastHold() ? authoritativeAmount() : null
+          epglInvoiced.amount > 0 ? epglInvoiced.amount : apiTools.getLastHold() && !renewalTurn() ? authoritativeAmount() : null
         );
         /**
          * THE BILLING FORM, RECORDED BY US (3 December 2026). Its four values go
