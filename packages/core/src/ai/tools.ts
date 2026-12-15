@@ -4,7 +4,7 @@ import { tr, type AgentDefinition, type CaseState, type Journey, type LocalizedS
 import type { AdapterBundle } from "../adapters/types";
 import { handoverContext } from "./handover";
 import { adapterContext } from "../adapters/registry";
-import { setField, setDocument, setJourney, setPayment, findJourney, evalCondition, documentsAwaitingExpiry } from "../case/engine";
+import { setField, setDocument, setJourney, setPayment, findJourney, evalCondition, documentsAwaitingExpiry, previousJourneyFinished, startOver } from "../case/engine";
 import { RECORD_IDENTITY } from "./extract";
 
 /**
@@ -789,6 +789,8 @@ export async function dispatchTool(
         });
         return { result: "This journey requires an authenticated user. Ask them to sign in.", state, events };
       }
+      // A finished order's answers are not this one's (see startOver).
+      if (previousJourneyFinished(state, key)) state = startOver(state);
       state = setJourney(agent, state, key);
       // Prefill fields held by the system of record (PRD: do not re-ask for data
       // already held — renewals). Resolves field.prefillFrom via crm.getRecord.

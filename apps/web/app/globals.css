@@ -1308,16 +1308,27 @@ body {
 .dlg-summary-row + .dlg-summary-row {
   border-top: 1px dashed color-mix(in srgb, var(--c-text) 8%, transparent);
 }
+/* Neither side may take the whole row (prod 15 Dec): a long label
+   "Representative (full name)" refused to shrink, and its value "No charge —
+   the first representative is included" wrapped two letters to a line. The
+   label may take at most 60%, the value always keeps 40%, and both wrap at
+   words. */
 .dlg-summary-k {
   color: var(--c-text-muted);
   font-size: 13px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  max-width: 60%;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .dlg-summary-v {
   color: var(--c-text);
   font-weight: 600;
   font-size: 13.5px;
   text-align: end;
+  flex: 1 1 0;
+  min-width: 40%;
+  overflow-wrap: break-word;
 }
 .dlg-summary-total {
   display: flex;
@@ -5211,7 +5222,12 @@ body {
     align-items: stretch;
     gap: 2px;
   }
+  .dlg-summary-k {
+    max-width: none;
+  }
   .dlg-summary-v {
+    flex: none;
+    min-width: 0;
     text-align: start;
   }
   /* The map's address and its button did not fit beside each other, so the
@@ -5533,4 +5549,14 @@ body {
   margin: 0 0 8px;
   display: flex;
   justify-content: center;
+}
+
+/* A toggles card already sent is a record of the answer, not a control. */
+.dlg-toggles.is-sent .dlg-toggle {
+  cursor: default;
+  opacity: 0.75;
+}
+.dlg-toggles.is-sent .dlg-toggles-confirm:disabled {
+  opacity: 0.55;
+  cursor: default;
 }

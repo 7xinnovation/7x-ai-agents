@@ -3,6 +3,7 @@ import { getDb, conversations, messages, cases, auditLog, agents } from "@dialog
 import { emptyCase, type CaseState, type Locale } from "@dialog/config";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { encryptSecret, decryptSecret } from "./crypto";
+import { CASE_STARTED_KEY } from "@dialog/core";
 
 export interface Session {
   conversationId: string;
@@ -706,6 +707,11 @@ export const MID_TURN_DATA_KEYS = [
  * updated is still the one that is saved.
  */
 export function withMidTurnWrites(fresh: CaseState, next: CaseState): CaseState {
+  // A case started over this turn (startOver) is not missing the old order's
+  // facts — it is rid of them. Restoring them would carry the old application
+  // id into the new one.
+  const started = (next.data as Record<string, unknown> | undefined)?.[CASE_STARTED_KEY];
+  if (started && started !== (fresh.data as Record<string, unknown> | undefined)?.[CASE_STARTED_KEY]) return next;
   const restored: Record<string, unknown> = {};
   for (const k of MID_TURN_DATA_KEYS) {
     if (next.data?.[k] === undefined && fresh.data?.[k] !== undefined) restored[k] = fresh.data[k];
