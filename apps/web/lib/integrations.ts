@@ -1653,6 +1653,8 @@ export async function buildApiTools(
    * old order back onto the new case.
    */
   forgetCase: () => void;
+  /** A renewal's details or price were read this turn: the turn is about a renewal, whatever the case's journey says. */
+  renewalSeen: () => boolean;
 }> {
   const integrations = (await listIntegrations(agentId)).filter((i) => i.enabled);
   const tools: Anthropic.Tool[] = [];
@@ -5733,6 +5735,7 @@ export async function buildApiTools(
     getGatewayPayment: () => gatewayPayment,
     saveAttempted: () => saveAttempts > 0,
     getGsbCompanies: () => [...gsbCompanies],
+    renewalSeen: () => knownExpiry !== null || lastPriced !== null,
     forgetCase: () => {
       lastHold = null;
       gatewayPayment = null;
