@@ -89,6 +89,11 @@ interface PaymentInfo {
   currency: string;
 }
 
+/** Inlined at build time (next.config env); /api/version returns the server's. */
+const BUILD_ID = process.env.DIALOG_BUILD ?? "";
+/** A chat idle longer than this is offered a fresh start when the tab is next seen. */
+const STALE_CHAT_MS = 12 * 60 * 60 * 1000;
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -150,6 +155,10 @@ export const STR = {
     expand: "Expand",
     collapse: "Collapse",
     reset: "New chat",
+    /* Freshness (16 Dec): a tab left open for days. */
+    staleChat: (when: string) => `This chat is from ${when}. Start a new one?`,
+    staleContinue: "Continue",
+    refresh: "Refresh",
     stop: "Stop",
     send: "Send",
     /* The voice bar and the mic button. English-only until now, in a widget
@@ -234,6 +243,9 @@ export const STR = {
     expand: "توسيع",
     collapse: "تصغير",
     reset: "محادثة جديدة",
+    staleChat: (when: string) => `هذه المحادثة من ${when}. هل تريد بدء محادثة جديدة؟`,
+    staleContinue: "متابعة",
+    refresh: "تحديث",
     stop: "إيقاف",
     send: "إرسال",
     voiceStart: "تحدّث إلى المساعد",
@@ -1940,6 +1952,47 @@ export function Experience({
       setAuthenticated(false);
     })();
   }, [streaming, storageKey, authenticated, agent.slug]);
+
+  /**
+   * FRESHNESS (16 Dec 2026).
+   *
+   * The EP tester kept one tab open from 7 to 15 Dec. The conversation id lives
+   * in localStorage with no age limit, so every order landed in the same chat,
+   * and the tab kept running 7 Dec's screen code through every deploy since.
+   * Two checks, on load, when the tab comes back into view, and every 15 min:
+   *  - the last message is over 12 h old → offer a new chat (or carry on);
+   *  - a newer build is deployed → a single "Refresh" button.
+   * Neither acts on its own; the customer taps.
+   */
+  const lastAt = useRef<number | null>(null);
+  const staleAnswered = useRef<number | null>(null);
+  const [staleSince, setStaleSince] = useState<number | null>(null);
+  const [newBuild, setNewBuild] = useState(false);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    lastAt.current = !last ? null : last.at ? Date.parse(last.at) || Date.now() : Date.now();
+  }, [messages]);
+  const freshRef = useRef({ streaming, count: 0 });
+  freshRef.current = { streaming, count: messages.length };
+  useEffect(() => {
+    if (!resumed) return;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      const at = lastAt.current;
+      if (at && freshRef.current.count > 0 && !freshRef.current.streaming && Date.now() - at > STALE_CHAT_MS && staleAnswered.current !== at) {
+        setStaleSince(at);
+      }
+      if (!BUILD_ID) return;
+      fetch("/api/version", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { build?: string } | null) => { if (d?.build && d.build !== BUILD_ID) setNewBuild(true); })
+        .catch(() => undefined);
+    };
+    check();
+    const timer = window.setInterval(check, 15 * 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, [resumed]);
 
   /**
    * The app answering — with a sign-in code, or with the customer back from a
@@ -3766,6 +3819,24 @@ export function Experience({
             {masterSlug && !streaming && messages[messages.length - 1]?.opening && (agent.readyPrompts?.length ?? 0) > 0 ? readyBlock : null}
           </div>
           </RailContext.Provider>
+
+          {newBuild ? (
+            <div className="dlg-auth-banner is-info">
+              <button className="dlg-chip" onClick={() => window.location.reload()}>
+                {t.refresh}
+              </button>
+            </div>
+          ) : staleSince && !streaming ? (
+            <div className="dlg-auth-banner is-info">
+              <span>{t.staleChat(new Date(staleSince).toLocaleDateString(locale === "ar" ? "ar-AE" : "en-GB", { day: "numeric", month: "short" }))}</span>
+              <button className="dlg-chip" onClick={() => { staleAnswered.current = staleSince; setStaleSince(null); resetChat(); }}>
+                {t.reset}
+              </button>
+              <button className="dlg-chip" onClick={() => { staleAnswered.current = staleSince; setStaleSince(null); }}>
+                {t.staleContinue}
+              </button>
+            </div>
+          ) : null}
 
           {authReason ? (
             <div className="dlg-auth-banner">

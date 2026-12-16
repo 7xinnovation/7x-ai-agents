@@ -9,6 +9,9 @@ config({ path: resolve(here, "../../.env") });
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // One id per build, baked into both the page and /api/version, so a tab left
+  // open across a deploy can tell it is behind and offer "Refresh".
+  env: { DIALOG_BUILD: process.env.GITHUB_SHA || String(Date.now()) },
   // Workspaces are consumed as TS source; let Next transpile them.
   transpilePackages: ["@dialog/config", "@dialog/core", "@dialog/db"],
   // `ws` (used server-side for the gpt-realtime voice WebSocket) must NOT be
