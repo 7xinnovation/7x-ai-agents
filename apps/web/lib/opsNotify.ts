@@ -58,7 +58,8 @@ export async function notifyOpsForSubmission(input: {
 
   // Key delivery → branch manager, same process as the website (courier pickup).
   if (val(data, "key_delivery") === "deliver") {
-    const to = process.env.NXN_BRANCH_OPS_EMAIL || "";
+    // Ops mailbox emails are disabled (22 Dec 2026); reported as recipient_not_configured.
+    const to = "";
     const trackingRef = `KD-${reference}`;
     const body = [
       `A key delivery was requested for a new PO Box rental (${input.agentName}).`,

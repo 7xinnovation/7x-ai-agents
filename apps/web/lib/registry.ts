@@ -11,6 +11,14 @@ import type { EnvKey } from "./integrations";
 import { log } from "./logger";
 import { audit } from "./conversation";
 
+/**
+ * The branch ops mailbox, DISABLED on 22 Dec 2026 (Emre): emails triggered from
+ * the public chat to a single inbox could be flooded by bots. NXN_BRANCH_OPS_EMAIL
+ * is no longer read; it was unset on staging and production anyway, so behaviour
+ * is unchanged. To re-enable, read the env var here again.
+ */
+const OPS_MAILBOX: string | undefined = undefined;
+
 let initialised = false;
 
 /**
@@ -162,7 +170,7 @@ export function ensureAdapters() {
       // here. What is left is the manage-an-existing-box flow, which a human
       // actions — so the reference has to correspond to a message someone gets.
       const reference = `NXN-${randomUUID().slice(0, 8).toUpperCase()}`;
-      const to = process.env.NXN_BRANCH_OPS_EMAIL?.trim();
+      const to = OPS_MAILBOX;
       if (!to) throw new Error("No ops mailbox configured (NXN_BRANCH_OPS_EMAIL) — cannot record this request");
       const res = await sendEmail({
         to,
@@ -280,7 +288,7 @@ export function ensureAdapters() {
       // still the right destination, and its absence is logged loudly.
       log.warn("ep_case_fallback_to_email", { reason: epCase.reason, detail: epCase.detail });
       const reference = `ENQ-${randomUUID().slice(0, 8).toUpperCase()}`;
-      const to = process.env.NXN_BRANCH_OPS_EMAIL?.trim();
+      const to = OPS_MAILBOX;
       const text =
         `Reference: ${reference}\nName: ${input.name}\nPhone: ${input.phone}\nEmail: ${input.email ?? "-"}\n` +
         `Customer: ${input.userRef ?? "guest"}\nJourney: ${input.journeyKey ?? "-"}\n\nEnquiry:\n${input.reason}\n${context}\n\n` +
