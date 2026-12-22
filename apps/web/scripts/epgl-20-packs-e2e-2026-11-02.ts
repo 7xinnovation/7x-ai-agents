@@ -21,7 +21,7 @@
 export {};
 
 import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import { SCENARIOS, type Scenario } from "./lib/epglTestPacks";
 
 const cliArg = (n: string) => {
@@ -183,6 +183,8 @@ async function runPack(s: Scenario): Promise<Run> {
   async function upload(key: string, attempt = 0): Promise<string> {
     const file = fileFor(key);
     if (!file) return `no file in the pack for ${key}`;
+    // Only a bare name this pack's own directory listing returned (Aikido, CWE-23, 22 Dec 2026).
+    if (basename(file) !== file || !files.includes(file)) return `refused file name ${JSON.stringify(file)}`;
     const fd = new FormData();
     fd.append("agentSlug", SLUG);
     fd.append("conversationId", conversationId ?? "");

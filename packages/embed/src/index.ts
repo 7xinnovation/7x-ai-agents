@@ -56,7 +56,7 @@ interface BootConfig {
 
 const STYLE_ID = "dialog-embed-style";
 /** Bumped whenever the loader changes, so a host page can say what it is running. */
-const VERSION = "2026-12-05b";
+const VERSION = "2026-12-22a";
 
 /** The locales the app actually has. Anything else falls back to English. */
 const LOCALES = ["en", "ar"] as const;
@@ -83,12 +83,28 @@ function pickLocale(explicit: string | undefined): string {
   return (LOCALES as readonly string[]).includes(want ?? "") ? want! : "en";
 }
 
+/**
+ * data-host, reduced to a bare http(s) origin, or null when it is not one.
+ * Every request and postMessage target is built from it, so a path, a trailing
+ * slash or another scheme (javascript:, data:) must never get through
+ * (Aikido, SSRF, 22 Dec 2026). The fallback is the origin this script came from.
+ */
+function hostOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 function readConfig(): BootConfig {
   const el =
     (document.currentScript as HTMLScriptElement | null) ??
     document.querySelector<HTMLScriptElement>("script[data-agent]");
   const d = el?.dataset ?? {};
-  const host = d.host || new URL(el?.src || location.href).origin;
+  const host = hostOrigin(d.host) ?? new URL(el?.src || location.href).origin;
   return {
     agent: d.agent || "default",
     host,
