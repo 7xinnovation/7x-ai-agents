@@ -2496,7 +2496,7 @@ export async function buildApiTools(
             `Saving it would charge the customer for a delivery with no destination, and they would find out when the key did not arrive. ` +
             `Ask them where to send it — a map control is offered in the chat for exactly this, so let them pin it or type it — and record what they give you with collect_field: home_building, home_street, home_area, and home_villa_apt if there is one. Then call this again. ` +
             `Do NOT tell the customer the booking failed, do NOT offer a callback, and do NOT re-reserve the box: the reservation is intact and nothing has been charged. ` +
-            `If they would rather collect the key from the branch after all, record that instead and save without the courier.`,
+            `If they would rather collect the key from the branch after all, record that instead and save without Key Delivery.`,
           isError: true,
         };
       }
@@ -4284,10 +4284,14 @@ export async function buildApiTools(
                   const perYear = yrs && yrs > 0 ? agentExtra / yrs : null;
                   return ` EACH AGENT AFTER THE FIRST ADDS AED ${agentExtra.toFixed(2)}${
                     yrs && perYear ? ` for the ${yrs === 1 ? "year" : `${yrs} years`} — AED ${perYear.toFixed(2)} a year` : ""
-                  }, and each of those IS added to the total. That figure already covers the whole term: do NOT multiply it by the years again.`;
+                  }, and each of those IS added to the total. That figure already covers the whole term: do NOT multiply it by the years again.` +
+                    // Tester report 23 Dec 2026: nobody was told up front what a
+                    // representative costs. Said once, in words, whether or not
+                    // they added one — never as a row of its own on the summary.
+                    ` In ONE sentence before the summary, tell the customer plainly: the first representative is included at no extra charge, and each additional representative is AED ${agentExtra.toFixed(2)} for the ${yrs ? (yrs === 1 ? "year" : `${yrs}-year term`) : "rental term"}. Say this once in the conversation; if you already said it with this figure, do not repeat it.`;
                 })()
               : "") +
-            (courier ? ` Key courier delivery adds AED ${courier.toFixed(2)} if the customer chooses it.` : " Key courier delivery is not offered for this bundle.") +
+            (courier ? ` Key Delivery adds AED ${courier.toFixed(2)} if the customer chooses it.` : " Key Delivery is not offered for this bundle.") +
             (opts.savedCard && !opts.backendUaePay?.() ? " If Emirates Post already holds a card for this customer it is sent with the order, so the payment page opens on that card — tell them which card it is and that they can change it there. Never say they have been charged, and never ask them for card details yourself." : "") +
             ` Show the breakdown from priceDetails if you like, but the TOTAL is that sum and nothing else. You do not need to send it — totalAmount is set for you from these figures.` +
             ` AED ${lastHold.amount.toFixed(2)} IS NOT "THE CONFIRMED TOTAL". It is minimumAmount: the box before the customer adds anything to it. Once they have taken a courier or a second agent, the amount to charge is HIGHER than it, the summary card and the payment page will both say so, and a sentence quoting ${lastHold.amount.toFixed(2)} beside them reads as a correction of a card that was right. On 6 September a customer was shown a card footed at 1,300 and told underneath it that Emirates Post had confirmed 1,270. Do not describe this figure as confirmed, final, or the total, and never put a second total in prose next to a card that already carries one.`,
@@ -4793,7 +4797,7 @@ export async function buildApiTools(
         (id) => termsSeen(id).length > 0 && termsSeen(id).every(([, v]) => !v.includes("KEY-DELIVERY"))
       );
       const courierNote = neverCourier.length
-        ? `\n\nKEY COURIER DELIVERY IS NOT SOLD ON ${neverCourier.join(", ")} AT ANY LENGTH. Those boxes are delivered to the customer's door and the key travels with them, so Emirates Post prices no KEY-DELIVERY line at all. Do NOT offer the choice, do NOT put AED 30 on anything and do NOT add it to a total — on 6 Sep a MyHome customer was offered courier delivery and charged 30 for a service that does not exist on that bundle. On the bundles that DO offer it, availability still varies by term, and the duration list will tell you which.`
+        ? `\n\nKEY DELIVERY IS NOT SOLD ON ${neverCourier.join(", ")} AT ANY LENGTH. Those boxes are delivered to the customer's door and the key travels with them, so Emirates Post prices no KEY-DELIVERY line at all. Do NOT offer the choice, do NOT put AED 30 on anything and do NOT add it to a total — on 6 Sep a MyHome customer was offered courier delivery and charged 30 for a service that does not exist on that bundle. On the bundles that DO offer it, availability still varies by term, and the duration list will tell you which.`
         : "";
       const feeNote = known.length
         ? "\n\nTHE REGISTRATION FEE FOR THESE BUNDLES, from Emirates Post's own pricing: " +
@@ -5548,7 +5552,7 @@ export async function buildApiTools(
                 lines.join("\n") +
                 "\nThese totals already include the one-time registration fee, which is charged once however long the term is. Quote them verbatim; the reservation will come back at the same figure." +
                 (courierTerms.length || noCourierTerms.length
-                  ? `\nKEY COURIER DELIVERY: ${courierTerms.length ? `offered on ${courierTerms.map((y) => `${y} year${y === 1 ? "" : "s"}`).join(", ")}` : "not offered on any of these terms"}${noCourierTerms.length ? `, NOT offered on ${noCourierTerms.map((y) => `${y} year${y === 1 ? "" : "s"}`).join(", ")}` : ""}. It varies by TERM, not only by bundle — MyBox carries it at one, two and three years and not at five or ten. Offer the choice only on a term that has it, and never put AED 30 on one that does not.`
+                  ? `\nKEY DELIVERY: ${courierTerms.length ? `offered on ${courierTerms.map((y) => `${y} year${y === 1 ? "" : "s"}`).join(", ")}` : "not offered on any of these terms"}${noCourierTerms.length ? `, NOT offered on ${noCourierTerms.map((y) => `${y} year${y === 1 ? "" : "s"}`).join(", ")}` : ""}. It varies by TERM, not only by bundle — MyBox carries it at one, two and three years and not at five or ten. Offer the choice only on a term that has it, and never put AED 30 on one that does not.`
                   : "") +
                 (unpriced.length
                   ? `\nNO PRICE IS AVAILABLE for ${unpriced.map((y) => `${y} years`).join(", ")}. Emirates Post discounts the longer terms and does not publish those figures, so multiplying the annual rate OVERSTATES them — a ten-year MyHome is 4,000, not 6,950. Show those durations with "price confirmed when the box is reserved" and no figure, and if the customer picks one, reserve the box and quote the exact total from the reservation before anything else.`

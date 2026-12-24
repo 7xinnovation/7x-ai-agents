@@ -24,7 +24,8 @@ import {
 import { getOrCreateSession, appendMessage, audit, mutateCase, withMidTurnWrites, saveSessionToken, knownCustomerFacts, knownEpglProfile, markAuthenticated, rememberVerifiedEmiratesId, rememberVerifiedAccountId, VERIFIED_EID_KEY, VERIFIED_ACCOUNT_KEY } from "@/lib/conversation";
 import { epUsersBaseUrl, hostTokenConfigured, introspectEmiratesPostToken, verifyHostToken } from "@/lib/hostToken";
 import { sendEmail, textToHtml, emailConfigured } from "@/lib/email";
-import { notifyOpsForSubmission, notifyVibanRequest } from "@/lib/opsNotify";
+import { nxnReplyGuard } from "@/lib/nxnReplyGuard";
+import { notifyAuthorisedAgent, notifyOpsForSubmission, notifyVibanRequest } from "@/lib/opsNotify";
 import { completionEmail, completionRecipient, plainLinks } from "@/lib/completionEmail";
 import { MOCK_PERSONA_SUB, MOCK_PERSONA_EID, MOCK_PERSONA_NAME, MOCK_PERSONA_CONTACT, mockPersonaContext } from "@/lib/mockPersona";
 import { uaePassMockAllowed } from "@/lib/uaepass";
@@ -287,6 +288,8 @@ const PULSE_DIRECTIVE =
  */
 /** When EPGL Finance were asked to raise this application's Virtual IBAN. */
 const VIBAN_NOTIFIED_KEY = "__viban_finance_notified_at";
+/** When the PO Box authorised-agent (representative) email went out — once, after payment. */
+const REP_NOTIFIED_KEY = "__rep_notified_at";
 
 /** The customer's PO Boxes, for the panel to list rather than the chat (FB-1792). */
 /**
@@ -845,6 +848,9 @@ const DOCUMENT_UPLOADED_DIRECTIVE =
   "1) In one short sentence, confirm the document was received and note anything useful that was captured from it (do not dump every field). " +
   "2) If more documents are still needed for this journey, request the NEXT one by emitting its ```upload block (one document only). " +
   "3) If all required documents are in, move on: show a brief cards summary of the captured details for confirmation, or continue the journey. " +
+  // 23 Dec 2026: an unreadable upload produced a "Representative details" card
+  // whose every value was "(please confirm or type below)".
+  "NEVER show a details card with blank or placeholder values (such as \"please confirm\" or \"type below\") — list only details actually read from the document; if a required detail such as a name, ID number or expiry could not be read from an identity document, say so and ask for a clearer photo or scan of it by re-emitting its ```upload block. " +
   "Never re-list all the documents, never ask the customer to use a side panel, and never mention this system message.)";
 
 /**
@@ -4167,14 +4173,18 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               detailedAddress: detail,
             }) +
             remote +
-            `\n\nSHOW the customer this address and ask them to confirm it, and to add their villa or apartment number — the pin cannot know it. Send regionName EXACTLY as given, and send emirateCode ${found.emirateCode} as the address's emirate. The delivery address may be in a different emirate from the box — that is fine; do not warn about it or ask them to change either.`,
+            `\n\nSHOW the customer this address and ask them to confirm it, and to add their villa or apartment number — the pin cannot know it.` +
+            (found.building ? "" : ` The pin found no building name, so in the SAME question ask for the building or villa name with the number.`) +
+            ` Do NOT ask again for the area, street, region or building the pin already gave — the customer only confirms them (23 Dec 2026: a pinned customer was asked for all of them again). Send regionName EXACTLY as given, and send emirateCode ${found.emirateCode} as the address's emirate. The delivery address may be in a different emirate from the box — that is fine; do not warn about it or ask them to change either.`,
         };
       }
       const near = (found.candidates ?? []).map((r) => `${r.code} = ${r.nameEn}`).join("\n");
       return {
         result:
           `THE PIN RESOLVES TO: ${detail || "an unnamed location"}${found.emirateCode ? ` (${found.emirateCode})` : ""}, but Emirates Post's area name for it does not match a delivery area outright. The two systems spell places differently, so the list below is what it is CLOSEST to — the first is usually right, but the customer confirms it, never you.` + remote +
-          (near ? `\n\nAsk the customer which of these their address is in, as CARDS, and send the CODE as regionName:\n${near}` : `\n\nAsk them for the district in words and use ${AREAS_TOOL}.`),
+          (near
+            ? `\n\nDo NOT show the whole list first. Show the address the pin found and SUGGEST the first area — "Your pin looks like it's in **<first area name>** — is that right?" — with exactly two CARDS: yes (that area) and "Choose a different area". Only if they choose a different area, offer the rest of the list as CARDS. Send the chosen area's CODE as regionName. Do not ask again for the street or building the pin already gave; ask only for the villa or apartment number${found.building ? "" : " (and the building or villa name, in the same question)"}.\n${near}`
+            : `\n\nAsk them for the district in words and use ${AREAS_TOOL}.`),
       };
     }
     if (name === AREAS_TOOL) {
@@ -4996,7 +5006,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         // the model had already been told, and showed five cards anyway.
         // The EPGL licence menu, replaced by the catalogue's own list before the
         // duration guard sees it (lib/productCards). Inert on every other agent.
-        const durationGuard = chainGuards(
+        // Emirates Post: "Key Delivery", never "courier fee"; one menu per reply (lib/nxnReplyGuard).
+        const nxnReply = nxnReplyGuard(() => agent.definition.tenantSlug === "nxn");
+        const durationGuard = chainGuards(chainGuards(
           noUploadBeforeProductGuard(
             () => {
               const d = liveState.data as Record<string, unknown>;
@@ -5013,7 +5025,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             () => apiTools.getDurationPrices()?.terms ?? null,
             () => durationRequested(body.userMessage)
           )
-        );
+        ), nxnReply);
         // The invoiced figure outranks the rental hold: on EPGL there is no hold,
         // and until this the guard was armed with null on every EPGL turn.
         // ...and a rental hold never prices a RENEWAL (prod 15 Dec): a friend's
@@ -5333,6 +5345,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             await audit({ ...a, actor: "agent", action: "escalation_created", payload: { reference: ev.reference } });
             await emitEvent({ type: "callback.requested", ...std, referenceId: ev.reference, attributes: { reference: ev.reference, businessOpen } });
           }
+        }
+        nxnReply.endTurn();
+        if (nxnReply.dropped()) {
+          void audit({ ...a, actor: "system", action: "second_choice_dropped", payload: { count: nxnReply.dropped() } }).catch(() => {});
         }
         {
           const rest = internals.push(register.push(dashes.push(addrs.push(claims.push(bareAck.push(idMask.push(keyGuard.push(mapOffer.push(links.push(branchNarration.push(echo.push(narration.push(idFilter.push(
@@ -5897,6 +5913,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
                 // in there a customer reads. See the note on the parameter.
                 brand: emailBrand,
                 tenant: agent.definition.tenantSlug,
+                // PO Box rentals: the representative is told only once the box is
+                // PAID (below). Rental/Save is what submits, and Save only opens
+                // the payment page (tester report, 23 Dec 2026).
+                skipAuthorisedAgent: agent.definition.tenantSlug === "nxn",
               });
               for (const o of outcomes) {
                 await audit({
@@ -6355,6 +6375,51 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             },
           };
         }
+        // THE REPRESENTATIVE HEARS ABOUT THE BOX ONCE IT IS PAID FOR (23 Dec 2026).
+        // It used to go out on Rental/Save, which only opens the payment page, so
+        // a representative was told they were an agent on a box nobody bought.
+        // Keyed off the case, stamped once sent, so it fires on whichever turn the
+        // payment is confirmed in.
+        //
+        // Only on the turn the payment is CONFIRMED (paidAt newly set), so cases
+        // paid before this change — whose representative was already emailed at
+        // Save — are never emailed a second time.
+        const repPaidRef =
+          finalState.hold?.paidAt && !session.state.hold?.paidAt
+            ? finalState.hold.orderNo ?? finalState.hold.reference
+            : finalState.gatewayPayment?.paidAt && !session.state.gatewayPayment?.paidAt
+              ? finalState.gatewayPayment.orderNo ?? finalState.gatewayPayment.reference
+              : null;
+        if (
+          agent.definition.tenantSlug === "nxn" &&
+          repPaidRef &&
+          (str(finalState.data.agent_email) || str(finalState.data.authorised_agent_email)) &&
+          !finalState.data[REP_NOTIFIED_KEY]
+        ) {
+          const ref = String(repPaidRef);
+          const data = finalState.data as Record<string, unknown>;
+          deferred.push(async () => {
+            try {
+              const o = await notifyAuthorisedAgent({ reference: ref, data, brand: emailBrand, tenant: agent.definition.tenantSlug });
+              if (!o) return;
+              await audit({
+                ...a,
+                actor: "system",
+                action: o.result.ok ? "ops_notified" : "ops_notify_skipped",
+                payload: { kind: o.kind, to: o.to, reason: o.result.ok ? undefined : o.result.reason },
+              });
+              if (o.result.ok) {
+                await mutateCase(session.caseId, (fresh) => ({
+                  ...fresh,
+                  data: { ...fresh.data, [REP_NOTIFIED_KEY]: new Date().toISOString() },
+                }));
+              }
+            } catch (e) {
+              log.error("rep_notify_failed", e, { agentId: agent.id, reference: ref });
+            }
+          });
+        }
+
         // Stamped here, not at the top: a `case` event replaces finalState
         // wholesale, so a mark set before the turn would be gone by the end of it.
         if (isPulse && !finalState.pulsedAt) {

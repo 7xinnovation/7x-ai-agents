@@ -39,7 +39,8 @@ import QRCode from "qrcode";
 import { tr, evalCondition, type CaseState, type Locale } from "@dialog/config";
 import { MIRA, miraRootVars, entityMark } from "@/lib/miraBrand";
 import { docSignature } from "@/lib/caseDocs";
-import { Markdown, TypewriterMarkdown, Rail, RailContext, SlideToPay, type UploadCtx, type BatchFile } from "./Markdown";
+import { Markdown, TypewriterMarkdown, Rail, RailContext, SlideToPay, VoiceIntentContext, type UploadCtx, type BatchFile } from "./Markdown";
+import { concernsToggles } from "@/lib/voiceToggles";
 import { useVoiceChat } from "./useVoiceChat";
 import { useTurnstile } from "./useTurnstile";
 import type { PublicAgent } from "./types";
@@ -3233,7 +3234,28 @@ export function Experience({
   // The tool status is what the page shows while the agent is away at Emirates
   // Post's systems; voice says it once, so the wait is acknowledged rather than
   // silent. See the acknowledgement in useVoiceChat.
-  const voice = useVoiceChat({ agentSlug: agent.slug, locale, messages, streaming, send: (t) => void send(t), serverStt: agent.voiceEnabled === true, toolStatus });
+  /**
+   * A spoken "I accept the terms" / "save my card" / "renew automatically" /
+   * "proceed to payment" while the "Before payment" card is the latest message
+   * sets that card instead of going to the agent as a message (23 Dec 2026,
+   * lib/voiceToggles). Anything else is sent as before.
+   */
+  const [voiceIntent, setVoiceIntent] = useState<{ seq: number; text: string } | null>(null);
+  const voiceSend = (t: string) => {
+    const last = messages[messages.length - 1];
+    const cardLive = !streaming && last?.role === "assistant" && /```[ \t]*toggles/i.test(last.content ?? "");
+    if (cardLive && concernsToggles(t)) {
+      setVoiceIntent((v) => ({ seq: (v?.seq ?? 0) + 1, text: t }));
+      return;
+    }
+    void send(t);
+  };
+  const voice = useVoiceChat({ agentSlug: agent.slug, locale, messages, streaming, send: voiceSend, serverStt: agent.voiceEnabled === true, toolStatus });
+  const voiceSay = voice.say;
+  const voiceCtx = useMemo(
+    () => (voiceIntent ? { ...voiceIntent, reply: voiceSay, locale } : null),
+    [voiceIntent, voiceSay, locale]
+  );
 
   // Translate the on-screen transcript when the session language changes: any
   // message written in the other script is sent to /api/translate for the
@@ -3765,7 +3787,9 @@ export function Experience({
                   ) : null}
                   {m.content ? (
                     m.role === "assistant" ? (
-                      <TypewriterMarkdown text={displayContent(i, m)} animate={streaming && i === messages.length - 1} onSelect={handleCardSelect} uploadCtx={{ ...uploadCtx, ownerIndex: uploadOwner, messageIndex: i }} locale={locale} stackChoices={agent.stackedChoices} chosen={messages[i + 1]?.role === "user" ? messages[i + 1]!.content : undefined} />
+                      <VoiceIntentContext.Provider value={i === messages.length - 1 ? voiceCtx : null}>
+                        <TypewriterMarkdown text={displayContent(i, m)} animate={streaming && i === messages.length - 1} onSelect={handleCardSelect} uploadCtx={{ ...uploadCtx, ownerIndex: uploadOwner, messageIndex: i }} locale={locale} stackChoices={agent.stackedChoices} chosen={messages[i + 1]?.role === "user" ? messages[i + 1]!.content : undefined} />
+                      </VoiceIntentContext.Provider>
                     ) : (
                       displayContent(i, m)
                     )

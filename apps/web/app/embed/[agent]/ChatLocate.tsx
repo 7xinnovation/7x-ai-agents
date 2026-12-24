@@ -137,33 +137,41 @@ export function ChatLocate({
       // Search Box, not the older /geocoding/v5 places index: v5 has no entry for
       // "Sobha Hartland" or most of Dubai's communities, so a customer searching
       // for the name on their own building was told nothing was found.
-      const r = await fetch(
-        `https://api.mapbox.com/search/searchbox/v1/suggest?q=${encodeURIComponent(q)}` +
-          `&access_token=${encodeURIComponent(token)}&session_token=${encodeURIComponent(sessionRef.current)}` +
-          `&country=ae&limit=5&proximity=${coord(lng)},${coord(lat)}&language=${lang}`
-      );
-      const j = (await r.json()) as {
+      // Both indexes at once, merged (23 Dec 2026). Search Box answers almost
+      // anything with SOMETHING, so the street index used to run only on an
+      // empty answer — i.e. never — and "54 street al garhoud" got two wrong
+      // roads. Places first (landmarks, buildings), then streets and areas.
+      const near = `&proximity=${coord(lng)},${coord(lat)}&language=${lang}`;
+      const [r, r2] = await Promise.all([
+        fetch(
+          `https://api.mapbox.com/search/searchbox/v1/suggest?q=${encodeURIComponent(q)}` +
+            `&access_token=${encodeURIComponent(token)}&session_token=${encodeURIComponent(sessionRef.current)}` +
+            `&country=ae&limit=8${near}`
+        ).catch(() => null),
+        fetch(
+          `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json` +
+            `?access_token=${encodeURIComponent(token)}&country=ae&limit=5${near}`
+        ).catch(() => null),
+      ]);
+      const j = ((await r?.json().catch(() => null)) ?? {}) as {
         suggestions?: { name?: string; place_formatted?: string; full_address?: string; mapbox_id?: string }[];
       };
-      const list = (j.suggestions ?? [])
+      const j2 = ((await r2?.json().catch(() => null)) ?? {}) as { features?: { place_name?: string; center?: [number, number] }[] };
+      const list: { name: string; id?: string; lat?: number; lng?: number }[] = (j.suggestions ?? [])
         .filter((f) => f.mapbox_id)
         .map((f) => ({
           name: [f.name, f.full_address ?? f.place_formatted].filter(Boolean).join(" — "),
           id: f.mapbox_id!,
         }));
-      if (list.length) { setResults(list); return; }
-      // Streets and plain area names still answer better on the old index, so it
-      // stays as the fallback rather than the first choice.
-      const r2 = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json` +
-          `?access_token=${encodeURIComponent(token)}&country=ae&limit=5&proximity=${coord(lng)},${coord(lat)}&language=${lang}`
-      );
-      const j2 = (await r2.json()) as { features?: { place_name?: string; center?: [number, number] }[] };
-      setResults(
-        (j2.features ?? [])
-          .filter((f) => Array.isArray(f.center))
-          .map((f) => ({ name: f.place_name ?? "", lat: f.center![1], lng: f.center![0] }))
-      );
+      const seen = new Set(list.map((x) => x.name.toLowerCase()));
+      for (const f of j2.features ?? []) {
+        if (!Array.isArray(f.center) || !f.place_name) continue;
+        const key = f.place_name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push({ name: f.place_name, lat: f.center[1], lng: f.center[0] });
+      }
+      setResults(list.slice(0, 10));
     } catch {
       setResults([]);
     } finally {

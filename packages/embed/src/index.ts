@@ -56,7 +56,7 @@ interface BootConfig {
 
 const STYLE_ID = "dialog-embed-style";
 /** Bumped whenever the loader changes, so a host page can say what it is running. */
-const VERSION = "2026-12-22a";
+const VERSION = "2026-12-24a";
 
 /** The locales the app actually has. Anything else falls back to English. */
 const LOCALES = ["en", "ar"] as const;
@@ -284,7 +284,7 @@ function boot() {
   const frame = document.createElement("iframe");
   frame.className = "dlg-frame widget";
   frame.title = "Dialog assistant";
-  frame.allow = "clipboard-write; microphone";
+  frame.allow = "clipboard-write; microphone; geolocation";
   const upt = cfg.uaePassToken ? `&upt=${encodeURIComponent(cfg.uaePassToken)}` : "";
   frame.src = `${cfg.host}/embed/${encodeURIComponent(cfg.agent)}?locale=${cfg.locale}&embedded=1${upt}`;
 

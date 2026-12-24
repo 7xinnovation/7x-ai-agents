@@ -2909,6 +2909,9 @@ body {
   background: color-mix(in srgb, var(--c-primary) 3%, var(--c-surface));
   animation: dlg-in 0.35s var(--ease) both;
 }
+.dlg-chat-upload.is-superseded {
+  opacity: 0.6;
+}
 .dlg-chat-upload.is-done {
   background: color-mix(in srgb, var(--c-success) 6%, var(--c-surface));
   border-color: color-mix(in srgb, var(--c-success) 24%, var(--c-border));

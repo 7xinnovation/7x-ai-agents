@@ -363,10 +363,31 @@ export async function POST(req: NextRequest) {
    * slot is classified `passport`, and that is a recognition, not a shrug.
    */
   const accepted = acceptedDocTypes(key, reqLabel);
-  if (accepted && extraction.docType && extraction.docType !== "other" && !accepted.includes(extraction.docType)) {
+  /**
+   * EXCEPT ON AN IDENTITY CARD (23 Dec 2026). The taxonomy has a name for an
+   * Emirates ID and a passport, so `other` there is not a gap in the list — it is
+   * the classifier saying "this is not an ID". A tester put a photo of a plant
+   * into the representative's Emirates ID slot and it was accepted, followed by a
+   * details card of blanks. The exemption above is for documents the taxonomy
+   * cannot name; an ID it can.
+   */
+  const identitySlot = Boolean(accepted?.includes("emirates_id") || accepted?.includes("passport"));
+  if (
+    accepted &&
+    extraction.docType &&
+    (extraction.docType !== "other" || identitySlot) &&
+    !accepted.includes(extraction.docType)
+  ) {
     const typeLabel = DOC_TYPE_LABELS[extraction.docType][sessionLocale];
-    const mismatchReason =
-      sessionLocale === "ar"
+    const notAnId = extraction.docType === "other";
+    const idName = accepted.includes("emirates_id")
+      ? sessionLocale === "ar" ? "هوية إماراتية" : "an Emirates ID"
+      : sessionLocale === "ar" ? "جواز سفر" : "a passport";
+    const mismatchReason = notAnId
+      ? sessionLocale === "ar"
+        ? `لا يبدو أن هذا الملف ${idName}. يرجى رفع صورة أو نسخة واضحة من "${reqLabel}".`
+        : `This file doesn't look like ${idName}. Please upload a clear photo or scan of the "${reqLabel}".`
+      : sessionLocale === "ar"
         ? `الملف المرفوع يبدو أنه ${typeLabel} وليس "${reqLabel}". يرجى رفع المستند الصحيح.`
         : `This file looks like a ${typeLabel}, not the requested "${reqLabel}". Please upload the correct document.`;
     const state = await mutateCase(caseRow.caseId, (fresh) =>
@@ -552,7 +573,9 @@ export async function POST(req: NextRequest) {
   // Feedback (Round 2): detect an expired Emirates ID and request a valid one
   // before proceeding — an identity document whose printed expiry is in the past
   // is rejected, its fields are NOT applied, and the agent asks for a valid card.
-  const isIdentityDoc = key === "emirates_id" || key.endsWith("_emirates_id");
+  // The PO Box representative's card too (agent_eid_front / agent_eid_back):
+  // an expired one was accepted because its key matched neither pattern.
+  const isIdentityDoc = key === "emirates_id" || key.endsWith("_emirates_id") || /^agent_eid_(front|back)$/.test(key);
   const today = new Date().toISOString().slice(0, 10);
   if (isIdentityDoc && extraction.docExpiryDate && extraction.docExpiryDate < today) {
     const expiredReason =

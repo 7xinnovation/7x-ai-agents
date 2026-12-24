@@ -684,6 +684,9 @@
   border-radius: 16px;
   background: #fff;
 }
+.dlg-chat-upload.is-superseded {
+  opacity: 0.6;
+}
 .dlg-chat-upload.is-done {
   background: #fff;
   border-color: rgba(114, 138, 123, 0.5);

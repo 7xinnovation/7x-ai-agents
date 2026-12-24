@@ -79,7 +79,7 @@ If the widget has to live inside your own layout, embed the page directly:
 <iframe
   src="https://agent.7x.ae/embed/nxn-dialog?locale=en"
   title="Emirates Post assistant"
-  allow="clipboard-write; microphone"
+  allow="clipboard-write; microphone; geolocation"
   style="border:0; width:404px; height:640px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 112px);"
 ></iframe>
 ```

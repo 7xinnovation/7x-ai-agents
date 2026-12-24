@@ -308,7 +308,7 @@ export async function extractFieldsFromDocument(input: {
   const instruction =
     "You are examining an uploaded document for a UAE government service application.\n" +
     (input.expected ? `The customer was ASKED to upload: "${input.expected.label}". First classify what this file actually is — do NOT assume it is what was requested.\n` : "") +
-    "Step 1 — CLASSIFY: decide what this document IS from the fixed list in the field \"" + DOC_TYPE_KEY + "\" below. If it is none of those (a random photo, letter, invoice…), use \"other\". A business card is \"business_card\", never a license.\n" +
+    "Step 1 — CLASSIFY: decide what this document IS from the fixed list in the field \"" + DOC_TYPE_KEY + "\" below. If it is none of those (a random photo, letter, invoice…), use \"other\". A business card is \"business_card\", never a license. The BACK of an Emirates ID (card number, machine-readable lines, occupation or employer, no photo) is still \"emirates_id\", never \"other\".\n" +
     "  Tell these apart carefully — they are commonly confused and must NEVER be classified as a trade license:\n" +
     "  • \"form_9\" — a Form 9 / Form No. 9 return or declaration of postal revenue submitted to the regulator. It reports revenue figures per period. It is NOT a license of any kind.\n" +
     "  • \"audited_financial_statement\" — audited financial statements / AFS, an auditor's report or signed balance sheet and income statement for a financial year.\n" +
