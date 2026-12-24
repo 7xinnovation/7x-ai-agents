@@ -59,6 +59,12 @@ const REPLACE: { find: string; replace: string }[] = [
       "if yes, emit ONE upload block (three backticks + `upload` with `key: agent_eid_front`); once the front is in, ask for the back with `key: agent_eid_back`",
   },
   {
+    // The live wording since the 28 Oct agent → representative rename.
+    find: "Representatives BEYOND the first are charged: give that price only when the customer asks for a second, and take it from the reservation rather than from memory.",
+    replace:
+      "Representatives BEYOND the first are charged: say so on the offer (the first is included, each additional one is charged for the term), and give the figure from the reservation rather than from memory once it is known.",
+  },
+  {
     find: "Agents BEYOND the first are charged: give that price only when the customer asks for a second, and take it from the reservation rather than from memory.",
     replace:
       "Agents BEYOND the first are charged: say so on the offer (the first is included, each additional one is charged for the term), and give the figure from the reservation rather than from memory once it is known.",
@@ -112,7 +118,9 @@ async function main() {
         g = g.split(r.find).join(r.replace);
         console.log(`  ~ ${j.key}: replaced "${r.find.slice(0, 60)}…"`);
       }
-      const g2 = relabel(g);
+      // Our own rule names the words it forbids; it is left out of the rewrite.
+      const at = g.indexOf(` ${MARKER}:`);
+      const g2 = at === -1 ? relabel(g) : relabel(g.slice(0, at)) + g.slice(at);
       if (g2 !== g) console.log(`  ~ ${j.key}: guidance courier wording → Key Delivery`);
       g = g2;
       if (!g.includes(MARKER)) {
