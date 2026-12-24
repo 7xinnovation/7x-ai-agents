@@ -42,6 +42,12 @@ export async function notifyOpsForSubmission(input: {
   brand?: EmailBrand;
   /** Whose address these go out from. See EmailInput.tenant. */
   tenant?: string;
+  /**
+   * Leave the authorised-agent email out. PO Box rentals send it only once the
+   * box is PAID (tester report 23 Dec 2026: it went out the moment Rental/Save
+   * opened the payment page) — see notifyAuthorisedAgent.
+   */
+  skipAuthorisedAgent?: boolean;
 }): Promise<OpsNotifyOutcome[]> {
   const { reference, data } = input;
   const out: OpsNotifyOutcome[] = [];
@@ -81,49 +87,9 @@ export async function notifyOpsForSubmission(input: {
     });
   }
 
-  // THE AUTHORISED AGENT SHOULD BE TOLD THEY ARE ONE.
-  //
-  // Emirates Post's own confirmation goes to the box HOLDER and describes the
-  // subscription; the person named as the agent gets a copy of a letter about
-  // somebody else's box, with nothing in it saying what they now are or what
-  // they may do. So they get their own note.
-  const agentEmail = val(data, "agent_email") || val(data, "authorised_agent_email");
-  const agentName = val(data, "agent_name") || val(data, "authorised_agent_name");
-  if (agentEmail && isValidEmail(agentEmail)) {
-    const box = val(data, "box_number");
-    const branch = val(data, "branch");
-    const holder = val(data, "customer_name") || val(data, "full_name");
-    const body = [
-      `Dear ${agentName || "Sir or Madam"},`,
-      ``,
-      `You have been added as an AUTHORISED AGENT on an Emirates Post PO Box.` +
-        (holder ? ` The box is held by ${holder}.` : ""),
-      ``,
-      ...[
-        box && `PO Box: ${box}${val(data, "emirate") ? `, ${val(data, "emirate")}` : ""}`,
-        branch && `Branch: ${branch}`,
-        `Reference: ${reference}`,
-      ].filter(Boolean),
-      ``,
-      `As an authorised agent you may collect mail from this PO Box on the holder's behalf.`,
-      `Please bring your Emirates ID when you collect, so the branch can identify you.`,
-      ``,
-      `If you were not expecting this, or you do not wish to be an agent on this box,`,
-      `please contact Emirates Post and quote the reference above.`,
-      ``,
-      `This is an automated message — please do not reply to it.`,
-    ].join("\n");
-    out.push({
-      kind: "authorised_agent",
-      to: agentEmail,
-      result: await sendEmail({
-        tenant: input.tenant,
-        to: agentEmail,
-        subject: `You have been added as an authorised agent on PO Box ${box || reference}`,
-        text: body,
-        html: textToHtml(body, "Authorised agent confirmation", input.brand),
-      }),
-    });
+  if (!input.skipAuthorisedAgent) {
+    const o = await notifyAuthorisedAgent(input);
+    if (o) out.push(o);
   }
 
   // MyHome bundle → EMX team arranges the home mailbox delivery/installation.
@@ -220,4 +186,64 @@ export async function notifyVibanRequest(input: {
       ? await sendEmail({ tenant: input.tenant, to, subject: `[${input.agentName}] Virtual IBAN request — licence request ${reference}`, text: body })
       : { ok: false, reason: "recipient_not_configured" },
   };
+}
+
+/**
+ * THE AUTHORISED AGENT SHOULD BE TOLD THEY ARE ONE — once they are.
+ *
+ * Sent only after payment for PO Box rentals: before that, nobody has been made
+ * an agent of anything, and on 23 Dec a tester's representative got this the
+ * moment the payment page opened, for a box that was never paid for.
+ */
+export async function notifyAuthorisedAgent(input: {
+  reference: string;
+  data: Record<string, unknown>;
+  brand?: EmailBrand;
+  tenant?: string;
+}): Promise<OpsNotifyOutcome | null> {
+  const { reference, data } = input;
+  //
+  // Emirates Post's own confirmation goes to the box HOLDER and describes the
+  // subscription; the person named as the agent gets a copy of a letter about
+  // somebody else's box, with nothing in it saying what they now are or what
+  // they may do. So they get their own note.
+  const agentEmail = val(data, "agent_email") || val(data, "authorised_agent_email");
+  const agentName = val(data, "agent_full_name") || val(data, "agent_name") || val(data, "authorised_agent_name");
+  if (agentEmail && isValidEmail(agentEmail)) {
+    const box = val(data, "box_number");
+    const branch = val(data, "branch");
+    const holder = val(data, "customer_name") || val(data, "full_name");
+    const body = [
+      `Dear ${agentName || "Sir or Madam"},`,
+      ``,
+      `You have been added as an AUTHORISED AGENT on an Emirates Post PO Box.` +
+        (holder ? ` The box is held by ${holder}.` : ""),
+      ``,
+      ...[
+        box && `PO Box: ${box}${val(data, "emirate") ? `, ${val(data, "emirate")}` : ""}`,
+        branch && `Branch: ${branch}`,
+        `Reference: ${reference}`,
+      ].filter(Boolean),
+      ``,
+      `As an authorised agent you may collect mail from this PO Box on the holder's behalf.`,
+      `Please bring your Emirates ID when you collect, so the branch can identify you.`,
+      ``,
+      `If you were not expecting this, or you do not wish to be an agent on this box,`,
+      `please contact Emirates Post and quote the reference above.`,
+      ``,
+      `This is an automated message — please do not reply to it.`,
+    ].join("\n");
+    return {
+      kind: "authorised_agent",
+      to: agentEmail,
+      result: await sendEmail({
+        tenant: input.tenant,
+        to: agentEmail,
+        subject: `You have been added as an authorised agent on PO Box ${box || reference}`,
+        text: body,
+        html: textToHtml(body, "Authorised agent confirmation", input.brand),
+      }),
+    };
+  }
+  return null;
 }

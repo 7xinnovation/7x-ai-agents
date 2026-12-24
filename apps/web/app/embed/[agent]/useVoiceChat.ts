@@ -1386,5 +1386,17 @@ export function useVoiceChat(opts: {
     audioCtxRef.current = null;
   }, [cleanup]);
 
-  return { supported, active, connecting: false, listening, speaking, error, toggle, interrupt, talk, parked, hint };
+  /**
+   * Answer a sentence the PAGE handled instead of sending it (the "Before
+   * payment" card set by voice, 23 Dec 2026): the microphone was parked waiting
+   * for a reply that is not coming, so it is unparked, the line is spoken, and
+   * listening resumes.
+   */
+  const say = useCallback((line: string) => {
+    park(false);
+    setHint("");
+    sayRef.current(line);
+    if (activeRef.current && !speakingRef.current && !streamingRef.current) listenOnce();
+  }, [park, listenOnce]);
+  return { supported, active, connecting: false, listening, speaking, error, toggle, interrupt, talk, parked, hint, say };
 }

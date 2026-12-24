@@ -69,7 +69,7 @@ export function rentalTotal(charges: RentalCharges, choices: RentalChoices = {})
   if (agentsCost > 0) {
     lines.push({ label: `${extraAgents} additional agent${extraAgents === 1 ? "" : "s"}`, amount: agentsCost });
   }
-  if (courierCost > 0) lines.push({ label: "Key delivery by courier", amount: courierCost });
+  if (courierCost > 0) lines.push({ label: "Key Delivery", amount: courierCost });
 
   return { total: fils(base + agentsCost + courierCost), base: fils(base), extraAgents, agentsCost, courierCost, lines };
 }

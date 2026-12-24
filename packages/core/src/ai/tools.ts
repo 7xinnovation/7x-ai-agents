@@ -906,7 +906,7 @@ export async function dispatchTool(
           return {
             result:
               "NOT RECORDED. The customer has not said how they want the key, and this is not a choice to make for them — one side of it costs AED 30. " +
-              "Ask them, with both options and their prices: collect from the branch (free), or have it couriered to an address (AED 30). " +
+              "Ask them, with both options and their prices: collect from the branch (free), or Key Delivery to an address (AED 30). Call it \"Key Delivery\", never \"courier\" or \"courier fee\". " +
               "Record it once they have answered. Do not put a key-collection line in a summary or an order until then.",
             state,
             events,

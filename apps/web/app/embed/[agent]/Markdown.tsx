@@ -4,6 +4,7 @@ import { tr, type LocalizedString, type Locale } from "@dialog/config";
 import { ChatMap } from "./ChatMap";
 import { toEmirateCode } from "@/lib/emirates";
 import { ChatLocate } from "./ChatLocate";
+import { toggleHits, itemFor, pickConfirm, PROCEED } from "@/lib/voiceToggles";
 import { openExternal, onNativeEvent, isNative, type ExternalWindow } from "./nativeBridge";
 
 /**
@@ -231,9 +232,8 @@ function ChatUpload({ dkey, ctx }: { dkey: string; ctx: UploadCtx }) {
    * a message written before the file arrived showed the rejection that
    * happened after it, directly above the message that reports the same thing.
    *
-   * A control in a superseded turn is history. It keeps its name and its
-   * upload button — the customer can still use it, and it is the same slot —
-   * but the verdict is shown once, on the card that is current.
+   * A control in a superseded turn is history: the verdict is shown once, on
+   * the card that is current.
    */
   const owns = ctx.ownerIndex === undefined || ctx.messageIndex === undefined
     ? true
@@ -243,6 +243,23 @@ function ChatUpload({ dkey, ctx }: { dkey: string; ctx: UploadCtx }) {
   const busy = ctx.uploadingKeys.has(dkey);
   const accept = doc.acceptedFormats.map((f) => "." + f).join(",");
   const t = ctx.strings;
+  /**
+   * ...BUT ONE LIVE CONTROL PER DOCUMENT (23 Dec 2026). A tester saw two
+   * "Agent Emirates ID (back)" cards on screen, each with its own Upload button,
+   * one in the message that asked for both sides and one in "Front received, now
+   * please upload the back". A superseded card now keeps only its name; the
+   * buttons live on the newest card for that document.
+   */
+  if (!owns) {
+    return (
+      <div className="dlg-chat-upload is-superseded">
+        <div className="dlg-chat-upload-head">
+          <FileText size={15} weight="regular" />
+          <span className="dlg-chat-upload-name">{tr(doc.label, ctx.locale)}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`dlg-chat-upload${uploaded ? " is-done" : ""}`}>
       <div className="dlg-chat-upload-head">
@@ -1042,6 +1059,15 @@ function ChatSelect({
   );
 }
 
+/**
+ * A spoken instruction for the "Before payment" card (23 Dec 2026, lib/voiceToggles).
+ * Provided by the page around the LATEST message only, so an answered card in
+ * the history never changes. `reply` speaks a line back when the sentence was
+ * handled here rather than sent as a message.
+ */
+export type VoiceIntent = { seq: number; text: string; reply: (line: string) => void; locale?: string };
+export const VoiceIntentContext = React.createContext<VoiceIntent | null>(null);
+
 function ChatToggles({
   items, title, confirmLabels, variant, defaultOn, onSelect, pickAny, onKeys,
 }: {
@@ -1097,6 +1123,47 @@ function ChatToggles({
    * Yes: the screenshot showed it off, Emirates Post had saveCreditCard true.
    */
   const [sent, setSent] = React.useState(false);
+  function submitWith(label: string, state: Record<string, boolean>) {
+    // Strip markdown links from labels (e.g. the T&C link) so the sent reply
+    // reads clean.
+    const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    const summary = items.map((it) => `${plain(it.label)}: ${state[it.key] ? "Yes" : "No"}`).join(". ");
+    if (sent) return;
+    setSent(true);
+    onSelect(`${summary}. ${label}.`);
+  }
+  const voice = React.useContext(VoiceIntentContext);
+  const lastVoice = React.useRef(0);
+  React.useEffect(() => {
+    if (!voice || voice.seq === lastVoice.current) return;
+    lastVoice.current = voice.seq;
+    const ar = voice.locale === "ar";
+    if (sent) return;
+    const next = { ...on };
+    for (const h of toggleHits(voice.text)) {
+      const it = itemFor(h.kind, items);
+      if (it) next[it.key] = h.on;
+    }
+    setOn(next);
+    const req = items.filter(isCheck);
+    const ready = pickAny ? items.some((it) => next[it.key]) : req.length === 0 || req.every((it) => next[it.key]);
+    if (PROCEED.test(voice.text)) {
+      if (!ready) {
+        voice.reply(ar ? "يرجى قبول الشروط والأحكام أولاً. قل «أوافق على الشروط» أو ضع علامة في المربع." : "Please accept the Terms and Conditions first. Say \"I accept the terms\" or tick the box.");
+        return;
+      }
+      const label = pickConfirm(confirmLabels, voice.text);
+      if (label) { submitWith(label, next); return; }
+      voice.reply(ar ? `كيف تود الدفع؟ ${confirmLabels.join(" أو ")}` : `How would you like to pay? ${confirmLabels.join(", or ")}.`);
+      return;
+    }
+    voice.reply(
+      ar
+        ? "تم. قل «المتابعة إلى الدفع» أو اضغط الزر عندما تكون جاهزاً."
+        : "Done. Say \"proceed to payment\" or tap the button when you're ready."
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice?.seq]);
   if (!items.length) return null;
   const allOn = (required.length ? required : items).every((it) => on[it.key]);
   // The button is not offered until the acknowledgment is made. Disabled was not
@@ -1104,15 +1171,7 @@ function ChatToggles({
   // the customer taps it and nothing happens. Where there is nothing to
   // acknowledge, the button is simply there.
   const showConfirm = pickAny ? items.some((it) => on[it.key]) : required.length === 0 || allOn;
-  const submit = (label: string) => {
-    // Strip markdown links from labels (e.g. the T&C link) so the sent reply
-    // reads clean.
-    const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
-    const summary = items.map((it) => `${plain(it.label)}: ${on[it.key] ? "Yes" : "No"}`).join(". ");
-    if (sent) return;
-    setSent(true);
-    onSelect(`${summary}. ${label}.`);
-  };
+  const submit = (label: string) => submitWith(label, on);
   return (
     <div className={`dlg-toggles${checkbox ? " is-checkbox" : ""}${sent ? " is-sent" : ""}`}>
       {title ? <div className="dlg-toggles-title">{title}</div> : null}
