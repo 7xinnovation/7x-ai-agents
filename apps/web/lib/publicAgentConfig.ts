@@ -49,7 +49,9 @@ type Req = { headers: { get(name: string): string | null } };
 function sameOrigin(req: Req, origin: string): boolean {
   try {
     const o = new URL(origin);
-    const host = (req.headers.get("x-forwarded-host")?.split(",")[0] ?? req.headers.get("host") ?? "").trim().toLowerCase();
+    // `Host` only: X-Forwarded-Host is whatever the caller sends (App Service does
+    // not set it), so trusting it let a caller name any origin as "ours".
+    const host = (req.headers.get("host") ?? "").trim().toLowerCase();
     if (host && o.host.toLowerCase() === host) return true;
     const pinned = process.env.PUBLIC_APP_URL || process.env.NEXT_PUBLIC_DIALOG_HOST;
     return Boolean(pinned && new URL(pinned).origin === o.origin);
