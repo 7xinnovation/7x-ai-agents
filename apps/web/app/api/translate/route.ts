@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { modelCallAllowed, tooManyRequests } from "@/lib/rateLimit";
 import { getAnthropic, classifierModel, withModelFallback } from "@dialog/core";
 import { log } from "@/lib/logger";
 
@@ -35,6 +36,9 @@ function rightScript(src: string, out: string, to: string): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  // Anonymous and paid per call: metered per client address (lib/rateLimit, 7X-F50's root cause).
+  const allowed = modelCallAllowed(req, "translate");
+  if (!allowed.ok) return tooManyRequests(allowed);
   let texts: string[] = [];
   let to = "en";
   try {

@@ -105,6 +105,7 @@ import { log } from "@/lib/logger";
 import { withTurnstileToken, hasTurnstileToken } from "@/lib/turnstile";
 import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 import { provenChatConversations } from "@/lib/conversationAccess";
+import { chatTurnAllowed, clientAddress } from "@/lib/rateLimit";
 import { isInternalRequest } from "@/lib/internalRequest";
 import type { EpglCaseFile } from "@/lib/epglComposite";
 import { isEpglCompositeTool, documentCompositeBody, documentOutcomes, sendableDocumentKeys, inBatches, holderOf, type EpglDocumentSlot } from "@/lib/epglComposite";
@@ -1234,18 +1235,27 @@ function keyDeliveryAddressFrom(data: Record<string, unknown>): Record<string, s
 }
 
 /**
- * WHO IS ASKING (pentest 2026-12: 7X-F27).
+ * WHO IS ASKING, AND HOW OFTEN (pentest 2026-12: 7X-F27, 7X-F50).
  *
- * THE CONVERSATION MUST BE THE CALLER'S. An id is a name, not a key: the caller
- * proves a conversation is theirs with the token the server issued when it was
- * created (lib/conversationToken). An id offered without it is dropped, so the
- * turn opens a new conversation instead of appending to somebody else's. Every
- * `session` event below carries the token for the conversation it names, which
- * is how the widget comes to hold it.
+ * Two things happen before a turn is allowed to cost anything or touch a row.
  *
- * Requests the server makes to itself in-process (the A2A task engine) are not
- * asked: they were authenticated where they came in, and the conversation ids
- * they carry are read from our own task store.
+ * 1. THE CONVERSATION MUST BE THE CALLER'S. An id is a name, not a key: the
+ *    caller proves a conversation is theirs with the token the server issued
+ *    when it was created (lib/conversationToken). An id offered without it is
+ *    dropped, so the turn opens a new conversation instead of appending to
+ *    somebody else's. Every `session` event below carries the token for the
+ *    conversation it names, which is how the widget comes to hold it.
+ *
+ * 2. THE TURN IS METERED (lib/rateLimit) per client address and per proven
+ *    conversation. This endpoint is anonymous by design and every turn is a
+ *    paid model call; it answered as many as were sent. A refused turn is an
+ *    HTTP 429 whose body is still a well-formed stream with one line of text,
+ *    because the widget renders whatever stream it is given and a customer
+ *    who typed too fast deserves a sentence rather than a spinner.
+ *
+ * Requests the server makes to itself in-process (the A2A task engine) are
+ * neither: they were authenticated and metered where they came in, and the
+ * conversation ids they carry are read from our own task store.
  */
 export async function POST(req: NextRequest) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -1283,13 +1293,33 @@ export async function POST(req: NextRequest) {
   return withConversationCookie(req, await (isMaster(agent.definition) ? masterTurn(req, body, agent) : agentTurn(req, body, agent)));
 }
 
-/** The check described above POST: whose conversation this is. */
+/** The two checks described above POST: whose conversation, and how often. */
 async function admitTurn(req: NextRequest, input: ChatBody): Promise<ChatBody | Response> {
   let body = input;
   if (!isInternalRequest(req)) {
     const vetted = await provenChatConversations(req, body);
     if (vetted.dropped) log.warn("conversation_token_missing", { agentSlug: body.agentSlug, route: "chat", dropped: vetted.dropped });
     body = vetted.body;
+
+    const verdict = chatTurnAllowed(clientAddress(req), body.conversationId);
+    if (!verdict.ok) {
+      log.warn("chat_rate_limited", { agentSlug: body.agentSlug, conversationId: body.conversationId ?? null, retryAfter: verdict.retryAfter });
+      const reply =
+        body.locale === "ar"
+          ? "تصل الرسائل أسرع مما يمكنني الرد عليها. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى."
+          : "Messages are arriving faster than I can answer them. Please wait a moment and try again.";
+      const enc = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
+            c.enqueue(enc.encode(sse({ type: "done", message: reply })));
+            c.close();
+          },
+        }),
+        { status: 429, headers: { ...SSE_HEADERS, "Retry-After": String(verdict.retryAfter) } }
+      );
+    }
   }
   return body;
 }

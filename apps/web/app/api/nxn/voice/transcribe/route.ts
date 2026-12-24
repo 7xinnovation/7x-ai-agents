@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { log } from "@/lib/logger";
+import { modelCallAllowed, tooManyRequests } from "@/lib/rateLimit";
 import { judge, looping, vocabularyPrompt } from "@/lib/transcribeGate";
 import { echonovaTranscribe } from "@/lib/echonovaStt";
 
@@ -39,6 +40,9 @@ const DEPLOYMENT = process.env.AZURE_TRANSCRIBE_DEPLOYMENT || "gpt-4o-transcribe
 const API_VERSION = process.env.AZURE_TRANSCRIBE_API_VERSION || "2025-01-01-preview";
 
 export async function POST(req: NextRequest) {
+  // Anonymous and paid per call: metered per client address (lib/rateLimit, 7X-F50's root cause).
+  const allowed = modelCallAllowed(req, "voice-transcribe");
+  if (!allowed.ok) return tooManyRequests(allowed);
   const endpoint = process.env.AZURE_REALTIME_ENDPOINT; // same AI Foundry resource
   const key = process.env.AZURE_REALTIME_KEY;
   if ((!endpoint || !key) && !ECHONOVA_KEY) return NextResponse.json({ error: "not_configured" }, { status: 501 });
