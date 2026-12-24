@@ -171,7 +171,11 @@ async function run() {
   section("REST · Public agent config");
   let res = await fetch(`${BASE}/api/agents/nxn-dialog`);
   check("GET /api/agents/nxn-dialog → 200", res.status === 200, `status=${res.status}`);
-  if (res.status === 200) { const j = await res.json(); check("agent config has journeys", Array.isArray(j.journeys ?? j.definition?.journeys) || !!j.slug); }
+  if (res.status === 200) {
+    const j = await res.json();
+    check("public agent config names the agent", !!j.slug);
+    check("public agent config carries no journeys, intents or origin allow-list", j.journeys === undefined && j.intents === undefined && j.allowedOrigins === undefined);
+  }
 
   section("REST · Intent classifier");
   res = await fetch(`${BASE}/api/classify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agentSlug: "nxn-dialog", message: "I want to track a parcel" }) });

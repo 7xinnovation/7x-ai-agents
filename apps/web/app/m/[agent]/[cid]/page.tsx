@@ -142,12 +142,14 @@ export default function MobileUploadPage() {
     (async () => {
       try {
         const [ar, cr] = await Promise.all([
-          fetch(`/api/agents/${slug}`),
+          // The document slots of THIS conversation's agent; the public config
+          // no longer lists them (see app/api/agents/[agent]/route.ts).
+          fetch(`/api/agents/${encodeURIComponent(slug)}?view=upload&conversation=${encodeURIComponent(cid)}`, withToken()),
           fetch(`/api/conversations/${encodeURIComponent(cid)}`, withToken()),
         ]);
         if (!alive) return;
         if (ar.ok) setAgent(await ar.json());
-        if (cr.ok) {
+        if (cr.ok && ar.ok) {
           const d = await cr.json();
           setCs(d.case);
           setAsked(askedKeys(d.messages ?? []));

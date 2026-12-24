@@ -56,10 +56,20 @@ console.log("\nA field can be required only in some applications");
   check("readiness honours a field's condition", /if \(!evalCondition\(field\.condition, state\.data\)\) continue;/.test(eng));
   const exp = readFileSync(new URL("../app/embed/[agent]/Experience.tsx", import.meta.url), "utf8");
   check("and so does the widget's count", /f\.required && docApplies\(f\.condition\)/.test(exp));
-  for (const p of ["app/embed/[agent]/page.tsx", "app/api/agents/[agent]/route.ts"]) {
+  // The public endpoint (app/api/agents/[agent]/route.ts) used to be a second
+  // assembly of the widget's config. Since the December 2026 penetration test
+  // (7X-F42) it returns the launcher placement only, so the widget's one
+  // assembly is the server-rendered page, and the endpoint is checked for NOT
+  // carrying this.
+  for (const p of ["app/embed/[agent]/page.tsx"]) {
     const src = readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     check(`${p} passes the condition through`, /condition: f\.condition/.test(src));
   }
+  check(
+    "the public config endpoint no longer lists fields at all",
+    !/condition: f\.condition/.test(readFileSync(new URL("../app/api/agents/[agent]/route.ts", import.meta.url), "utf8")) &&
+      !/condition: f\.condition/.test(readFileSync(new URL("../lib/publicAgentConfig.ts", import.meta.url), "utf8"))
+  );
 }
 
 console.log("\nAn auth-free journey cannot have sign-in demanded of it");
