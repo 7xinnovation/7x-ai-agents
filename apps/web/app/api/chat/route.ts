@@ -31,7 +31,7 @@ import { MOCK_PERSONA_SUB, MOCK_PERSONA_EID, MOCK_PERSONA_NAME, MOCK_PERSONA_CON
 import { uaePassMockAllowed } from "@/lib/uaepass";
 import { isBusinessOpen } from "@/lib/businessHours";
 import { emitEvent } from "@/lib/analytics";
-import { normaliseCompanyKey, buildApiTools, holdTermMismatch, epglServiceRecordId } from "@/lib/integrations";
+import { normaliseCompanyKey, buildApiTools, holdTermMismatch, epglServiceRecordId, yearsUntil } from "@/lib/integrations";
 import {
   companyByEmiratesId,
   companyByAccountId,
@@ -2220,6 +2220,13 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
    */
   let courierSeen = false;
   /**
+   * The address a map pin resolved to this turn (24 Dec 2026). Written onto the
+   * case at the end of the turn, so the server knows an address exists: the
+   * retest pinned one, saved with it, and was then shown the map AGAIN under the
+   * payment button because the case held no address field.
+   */
+  let pinnedAddress: string | null = null;
+  /**
    * The reservation is for a term the customer has since changed (21 Oct).
    *
    * Everything authoritative is computed from the hold, so while it disagrees
@@ -4157,6 +4164,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         };
       }
       const detail = [found.building, found.street, found.area, found.emirate].filter(Boolean).join(", ");
+      if (detail) pinnedAddress = detail;
       const remote = found.remote
         ? " Emirates Post marks this location as OUTSIDE ITS NORMAL DELIVERY AREA — tell the customer deliveries there may be slower or limited, and let them decide before continuing."
         : "";
@@ -5488,7 +5496,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
             wantsKeyDelivery(data.key_delivery ?? data.key_delivery_option) ||
             courierSeen;
           const haveAddress = Boolean(keyDeliveryAddressFrom(data)) || addressAlreadyKnown(data);
-          if (courier && !haveAddress && !/```\s*locate/i.test(finalText)) {
+          // Never under a payment button: the order has been saved by then, with
+          // its address, and a map there reads as "your address is missing".
+          if (courier && !haveAddress && !/```\s*locate/i.test(finalText) && !/```\s*pay\b/i.test(finalText)) {
             const ask = locateBlock(body.locale);
             send({ type: "text", delta: ask });
             finalText += ask;
@@ -5874,6 +5884,32 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         // next turn does not offer it again.
         if (finalText.includes("/api/receipt/") && !finalState.receiptOfferedAt) {
           finalState = { ...finalState, receiptOfferedAt: new Date().toISOString() };
+        }
+
+        /**
+         * WHAT A REPRESENTATIVE COSTS, SAID BY US (24 Dec 2026). The tester asked
+         * for it to be clear that the first representative is free and what each
+         * additional one costs. The figure only exists once the box is reserved,
+         * and the retest showed the model being told it and not saying it. So on
+         * the turn the reservation prices it, if the reply has not said it, the
+         * server does — once per case.
+         */
+        if (agent.definition.tenantSlug === "nxn") {
+          const heldNowRep = apiTools.getLastHold();
+          const extra = heldNowRep?.agentExtraPrice;
+          const newHold = heldNowRep && heldNowRep.reference !== session.state.hold?.reference;
+          if (newHold && typeof extra === "number" && extra > 0 && !/additional representative|ممثل إضافي|مندوب إضافي/i.test(finalText)) {
+            const yrs = heldNowRep.expiryDate ? yearsUntil(heldNowRep.expiryDate) : null;
+            const amt = extra.toFixed(2);
+            const term = body.locale === "ar"
+              ? yrs ? (yrs === 1 ? "للسنة" : `لمدة ${yrs} سنوات`) : "لمدة الإيجار"
+              : yrs ? (yrs === 1 ? "for the year" : `for the ${yrs}-year term`) : "for the rental term";
+            const line = body.locale === "ar"
+              ? `\n\nالممثل الأول مشمول دون رسوم إضافية، وكل ممثل إضافي بتكلفة ${amt} درهم ${term}.`
+              : `\n\nThe first representative is included at no extra charge; each additional representative is AED ${amt} ${term}.`;
+            send({ type: "text", delta: line });
+            finalText += line;
+          }
         }
 
         // AND WHERE TO GO WITH A QUESTION. Emirates Post asked for their FAQ to
@@ -6315,6 +6351,10 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         const byNumNow = apiTools.getUniqueByNumber();
         if (Object.keys(atNow).length) finalState = { ...finalState, offeredBoxAt: atNow };
         if (Object.keys(byNumNow).length) finalState = { ...finalState, uniqueByNumber: byNumNow };
+
+        if (pinnedAddress && !str(finalState.data.delivery_address)) {
+          finalState = { ...finalState, data: { ...finalState.data, delivery_address: pinnedAddress } };
+        }
 
         // THE BRANCH THE CUSTOMER CHOSE, on the case rather than in the model's
         // head. Asking Emirates Post for a branch's free boxes IS the choice

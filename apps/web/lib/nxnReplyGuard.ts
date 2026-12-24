@@ -24,6 +24,9 @@ const CARDS_OPEN = /^[ \t]*```[ \t]*cards\b/i;
 const ANY_OPEN = /^[ \t]*```[ \t]*[a-z]+/i;
 const CLOSE = /^[ \t]*```[ \t]*$/;
 
+/** Keep a capital where the replaced word had one (sentence starts). */
+const cap = (orig: string, next: string) => (/^[A-Z]/.test(orig) ? next[0]!.toUpperCase() + next.slice(1) : next);
+
 export function keyDeliveryWording(line: string): string {
   return line
     .replace(/\bkey courier delivery\b/gi, "Key Delivery")
@@ -31,11 +34,34 @@ export function keyDeliveryWording(line: string): string {
     .replace(/\bcourier delivery\b/gi, "Key Delivery")
     .replace(/\bcourier fee\b/gi, "Key Delivery fee")
     .replace(/\bcourier charge\b/gi, "Key Delivery fee")
+    // The verb too (retest 24 Dec: "We'll courier the key to your address").
+    .replace(/\bcourier(s|ed|ing)?(?=\s+(?:the|your|a|it|them|keys?)\b)/gi, (m, sfx: string | undefined) =>
+      cap(m, ({ s: "delivers", ed: "delivered", ing: "delivering" } as Record<string, string>)[(sfx ?? "").toLowerCase()] ?? "deliver"))
+    .replace(/\bcouriered\b/gi, (m) => cap(m, "delivered"))
+    .replace(/\bby courier\b/gi, "by Key Delivery")
+    .replace(/\bthe courier\b/gi, (m) => cap(m, "the delivery team"))
+    .replace(/\ba courier\b/gi, "Key Delivery")
+    .replace(/\bcourier\b/gi, (m) => cap(m, "delivery"))
     .replace(/رسوم بريد سريع/g, "رسوم توصيل المفتاح");
 }
 
+/**
+ * THE OFFER SAYS WHAT A SECOND ONE COSTS (24 Dec 2026). The "Add a
+ * representative — Included" card said the first is included and nothing about
+ * the rest; the tester asked for both. The figure is not known before the box is
+ * reserved, so the card says that it is charged and that the amount comes
+ * before payment.
+ */
+const REP_ADD_TITLE = /^\s*-\s*(?:title:\s*)?add (?:a |an )?(?:representative|authori[sz]ed agent)\b/i;
+const REP_ADD_TITLE_AR = /^\s*-\s*(?:title:\s*)?إضافة (?:ممثل|مندوب)/;
+const REP_NOTE_EN = "Each additional representative is charged; the amount is shown before payment.";
+const REP_NOTE_AR = "كل ممثل إضافي برسوم تظهر قبل الدفع.";
+const ITEM_START = /^\s*-\s/;
+const DESC = /^(\s*)desc:\s*(.*)$/i;
+
 export function nxnReplyGuard(enabled: () => boolean) {
   let line = "";
+  let repCard: "en" | "ar" | null = null; // inside a cards fence, in the add-representative item
   let seenChoice = false; // a choice block has gone out this turn
   let mode: "prose" | "fence" | "dropping" = "prose";
   let pending = ""; // prose after the first menu, held
@@ -50,7 +76,31 @@ export function nxnReplyGuard(enabled: () => boolean) {
       return "";
     }
     if (mode === "fence") {
-      if (CLOSE.test(bare)) mode = "prose";
+      const nl = l.endsWith("\n") ? "\n" : "";
+      if (repCard) {
+        const d = DESC.exec(bare);
+        if (d) {
+          const lang = repCard;
+          repCard = null;
+          if (/additional|إضاف/i.test(d[2]!)) return text;
+          const extra = lang === "ar" ? REP_NOTE_AR : REP_NOTE_EN;
+          return `${d[1]}desc: ${d[2]!.replace(/[.\s]*$/, "")}${d[2]!.trim() ? ". " : ""}${extra}${nl}`;
+        }
+        if (ITEM_START.test(bare) || CLOSE.test(bare)) {
+          // The item had no description: give it one.
+          const lang = repCard;
+          repCard = null;
+          const add = `  desc: ${lang === "ar" ? REP_NOTE_AR : REP_NOTE_EN}\n`;
+          if (CLOSE.test(bare)) mode = "prose";
+          if (REP_ADD_TITLE.test(bare)) repCard = "en";
+          else if (REP_ADD_TITLE_AR.test(bare)) repCard = "ar";
+          return add + text;
+        }
+        return text;
+      }
+      if (CLOSE.test(bare)) { mode = "prose"; return text; }
+      if (REP_ADD_TITLE.test(bare)) repCard = "en";
+      else if (REP_ADD_TITLE_AR.test(bare)) repCard = "ar";
       return text;
     }
     // prose
