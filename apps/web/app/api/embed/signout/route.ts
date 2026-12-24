@@ -6,6 +6,7 @@ import { signOutConversation, closeConversation, audit, conversationSessionToken
 import { endEmiratesPostSession } from "@/lib/epLogout";
 import { getAgentBySlug } from "@/lib/agents";
 import { RELOGIN_COOKIE } from "@/lib/uaepass";
+import { mayUseConversation } from "@/lib/conversationAccess";
 
 export const runtime = "nodejs";
 
@@ -16,11 +17,13 @@ export const runtime = "nodejs";
  * anywhere else — a PO Box account, its addresses and its agents stay one tap
  * away for whoever sits down next.
  *
- * The conversation id is the only thing needed, and it is the only thing that
- * can be signed out: an id nobody holds is unguessable, and the call clears a
- * session rather than granting one, so the worst a stranger with an id can do is
- * sign that conversation out. It is scoped to the agent it belongs to so an id
- * cannot be redirected at another tenant's conversation.
+ * Only the conversation's holder can sign it out: the caller presents the
+ * conversation's token (lib/conversationToken; pentest 2026-12, same root cause
+ * as 7X-F27). A stranger quoting an id could previously sign that customer out
+ * and close their conversation. Without the token the answer is the one the
+ * customer wants to hear anyway (signed out) and nothing is touched. It is
+ * scoped to the agent it belongs to so an id cannot be redirected at another
+ * tenant's conversation.
  */
 const Body = z.object({
   conversationId: z.string().uuid(),
@@ -31,6 +34,7 @@ export async function POST(req: NextRequest) {
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { conversationId, agentSlug } = parsed.data;
+  if (!(await mayUseConversation(req, conversationId))) return NextResponse.json({ ok: true, authenticated: false });
 
   const agent = await getAgentBySlug(agentSlug);
   if (!agent) return NextResponse.json({ error: "unknown_agent" }, { status: 404 });

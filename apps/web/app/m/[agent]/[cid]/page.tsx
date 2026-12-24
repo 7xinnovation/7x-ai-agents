@@ -101,6 +101,30 @@ const STR = {
 // widget's gap: no numeric form, so a partner's documents never surfaced here.
 const condHolds = evalCondition;
 
+/**
+ * The conversation's token (lib/conversationToken), from the QR code.
+ *
+ * The desktop widget puts it in the link's FRAGMENT (#t=…), which the phone's
+ * browser keeps to itself: it is never sent to a server or written to a log.
+ * Every request this page makes presents it, because the conversation's id in
+ * the path is a name, not a key — a link without the token opens nothing.
+ */
+function linkToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return new URLSearchParams(window.location.hash.replace(/^#/, "")).get("t") ?? "";
+  } catch {
+    return "";
+  }
+}
+const withToken = (init: RequestInit = {}): RequestInit => {
+  const t = linkToken();
+  if (!t) return init;
+  const headers = new Headers(init.headers);
+  headers.set("X-Conversation-Token", t);
+  return { ...init, headers };
+};
+
 export default function MobileUploadPage() {
   const params = useParams<{ agent: string; cid: string }>();
   const slug = String(params.agent);
@@ -119,7 +143,7 @@ export default function MobileUploadPage() {
       try {
         const [ar, cr] = await Promise.all([
           fetch(`/api/agents/${slug}`),
-          fetch(`/api/conversations/${cid}`),
+          fetch(`/api/conversations/${encodeURIComponent(cid)}`, withToken()),
         ]);
         if (!alive) return;
         if (ar.ok) setAgent(await ar.json());
@@ -154,7 +178,7 @@ export default function MobileUploadPage() {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       if (uploadingKey) return;
       try {
-        const cr = await fetch(`/api/conversations/${cid}`);
+        const cr = await fetch(`/api/conversations/${encodeURIComponent(cid)}`, withToken());
         if (!cr.ok) return;
         const d = await cr.json();
         if (d.case) setCs(d.case);
@@ -198,7 +222,7 @@ export default function MobileUploadPage() {
         fd.append("conversationId", cid);
         fd.append("key", key);
         fd.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const res = await fetch("/api/upload", withToken({ method: "POST", body: fd }));
         const json = await res.json();
         if (json.case) setCs(json.case);
       } catch {

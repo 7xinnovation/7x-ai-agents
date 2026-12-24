@@ -12,6 +12,8 @@ import { contactSeed } from "@/lib/knownContact";
 import { hostTokenConfigured, verifyHostToken } from "@/lib/hostToken";
 import { mintClaim, readClaim } from "@/lib/handoff";
 import { log } from "@/lib/logger";
+import { mayUseConversation } from "@/lib/conversationAccess";
+import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 
 export const runtime = "nodejs";
 
@@ -51,16 +53,23 @@ async function mint(req: NextRequest) {
   if (!body.agent) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
   const agent = await getAgentBySlug(body.agent);
   if (!agent) return NextResponse.json({ ok: false, error: "unknown_agent" }, { status: 404 });
-  // The conversation in hand if it is this agent's, else a fresh one for it.
+  // The conversation in hand if it is this agent's AND the caller's (they hold
+  // its token; pentest 2026-12, same root cause as 7X-F27), else a fresh one.
+  // Without that check a claim could be minted for anybody's conversation and
+  // one's own sign-in attached to it.
+  const cid = body.cid && (await mayUseConversation(req, body.cid)) ? body.cid : undefined;
   const session = await getOrCreateSession({
     agentId: agent.id,
-    conversationId: body.cid,
+    conversationId: cid,
     locale: body.locale === "ar" ? "ar" : "en",
     authenticated: false,
   });
   const claim = mintClaim(session.conversationId, body.agent);
   if (!claim) return NextResponse.json({ ok: false, error: "not_configured" }, { status: 501 });
-  return NextResponse.json({ ok: true, claim, conversationId: session.conversationId });
+  return withConversationCookie(
+    req,
+    NextResponse.json({ ok: true, claim, conversationId: session.conversationId, conversationToken: issueConversationToken(req, session.conversationId) })
+  );
 }
 
 async function redeem(req: NextRequest) {

@@ -5,6 +5,8 @@ import { contactSeed } from "@/lib/knownContact";
 import { getAgentBySlug } from "@/lib/agents";
 import { MOCK_PERSONA_SUB, MOCK_PERSONA_NAME, MOCK_PERSONA_EID } from "@/lib/mockPersona";
 import { log } from "@/lib/logger";
+import { mayUseConversation } from "@/lib/conversationAccess";
+import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 
 export const runtime = "nodejs";
 
@@ -17,8 +19,16 @@ export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
   const err = req.nextUrl.searchParams.get("error");
-  let flow: { state?: string; cid?: string; agent?: string; returnTo?: string; popup?: boolean; mock?: boolean } = {};
+  let flow: { state?: string; cid?: string; ct?: string; agent?: string; returnTo?: string; popup?: boolean; mock?: boolean } = {};
   try { flow = JSON.parse(req.cookies.get("uaepass_flow")?.value ?? "{}"); } catch { /* ignore */ }
+  // The flow cookie is client-side storage: whoever holds the browser can write
+  // any conversation id into it. The id is honoured only with that
+  // conversation's token beside it (the login route put it there after checking
+  // it); otherwise it is dropped and the sign-in lands in a new conversation.
+  // This route goes on to hand the conversation's token back, so taking the id
+  // on trust would turn a sign-in of one's own into the key to anybody's
+  // conversation (pentest 2026-12, 7X-F27 / 7X-F28's root cause).
+  if (flow.cid && !(await mayUseConversation(req, flow.cid, flow.ct))) flow.cid = undefined;
   // Honour the mock decision made at login, but only if this deployment still
   // permits it (guards against a stale cookie after the flag is turned off).
   const isMock = uaePassMockAllowed() && Boolean(flow.mock);
@@ -37,14 +47,19 @@ export async function GET(req: NextRequest) {
   if (!uaePassConfigured(flowTenant)) return NextResponse.json({ error: "uaepass_not_configured" }, { status: 501 });
 
   const back = (params: Record<string, string>, cid: string | undefined = flow.cid) => {
+    // The conversation's token travels back with its id: `cid` here is either
+    // the one this browser proved above or one this request has just created.
+    const ct = cid ? issueConversationToken(req, cid) : null;
     // Popup flow: hand the result back to the chat via postMessage and close —
     // the embed stays exactly where it was (no page navigation at all).
     if (flow.popup) {
-      const payload = JSON.stringify({ source: "dialog-uaepass", status: params.uaepass ?? "ok", cid: cid ?? null });
       // postMessage must target the OPENER's origin (the embed), not this request's
       // internal origin (localhost behind the proxy) or the message is dropped.
       let targetOrigin = requestOrigin(req);
       try { targetOrigin = new URL(returnTo).origin; } catch { /* keep default */ }
+      // The token is posted only to a window on OUR origin (the widget).
+      const ours = targetOrigin === new URL(requestOrigin(req)).origin;
+      const payload = JSON.stringify({ source: "dialog-uaepass", status: params.uaepass ?? "ok", cid: cid ?? null, ct: ours ? ct : null });
       const origin = JSON.stringify(targetOrigin);
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>Sign-in complete</title></head>
 <body style="font-family:-apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#505b71;background:#f9f8f5">
@@ -55,15 +70,18 @@ export async function GET(req: NextRequest) {
       res.cookies.delete("uaepass_flow");
       // Signed in for real: the sign-out's "ask again" is spent.
       if ((params.uaepass ?? "ok") === "ok") res.cookies.delete("uaepass_relogin");
-      return res;
+      return withConversationCookie(req, res);
     }
     const url = new URL(returnTo);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     if (cid) url.searchParams.set("cid", cid);
+    // The token goes in the address only when the address is OURS (the embed
+    // page reads it). A host page gets the id as before and never the token.
+    if (cid && ct && url.origin === new URL(requestOrigin(req)).origin) url.searchParams.set("ct", ct);
     const res = NextResponse.redirect(url.toString());
     res.cookies.delete("uaepass_flow");
     if ((params.uaepass ?? "ok") === "ok") res.cookies.delete("uaepass_relogin");
-    return res;
+    return withConversationCookie(req, res);
   };
 
   if (err) return back({ uaepass: "cancelled" });

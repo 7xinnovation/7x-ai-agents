@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { uaePassConfigured, uaePassMock, uaePassMockAllowed, buildAuthorizeUrl, resolveRedirectUri, requestOrigin, safeReturnTo } from "@/lib/uaepass";
 import { getAgentBySlug } from "@/lib/agents";
+import { mayUseConversation } from "@/lib/conversationAccess";
+import { mintConversationToken } from "@/lib/conversationToken";
 
 export const runtime = "nodejs";
 
@@ -12,7 +14,16 @@ export const runtime = "nodejs";
  */
 export async function GET(req: NextRequest) {
   const origin = requestOrigin(req);
-  const cid = req.nextUrl.searchParams.get("cid") ?? "";
+  // The conversation the sign-in will be attached to, only if it is the
+  // caller's (pentest 2026-12, 7X-F27's root cause): this is a navigation, so
+  // the widget passes the conversation's token as ?ct=. An id offered without
+  // it is forgotten here and the callback opens a new conversation instead of
+  // signing this visitor in to somebody else's. The token rides in the flow
+  // cookie so the callback can check it again: the cookie is client-side
+  // storage and is not taken on trust there.
+  const askedCid = req.nextUrl.searchParams.get("cid") ?? "";
+  const cid = askedCid && (await mayUseConversation(req, askedCid, req.nextUrl.searchParams.get("ct"))) ? askedCid : "";
+  const ct = cid ? mintConversationToken(cid) : "";
   const agent = req.nextUrl.searchParams.get("agent") ?? "";
   // Each tenant registers its own UAE PASS client, so which credentials apply
   // depends on which agent is signing in — see cfg() in lib/uaepass.
@@ -56,7 +67,7 @@ export async function GET(req: NextRequest) {
     : buildAuthorizeUrl(resolveRedirectUri(origin), state, tenant, { forceLogin });
 
   const res = NextResponse.redirect(target);
-  res.cookies.set("uaepass_flow", JSON.stringify({ state, cid, agent, returnTo, popup, mock: wantMock }), {
+  res.cookies.set("uaepass_flow", JSON.stringify({ state, cid, ct, agent, returnTo, popup, mock: wantMock }), {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600,
   });
   return res;
