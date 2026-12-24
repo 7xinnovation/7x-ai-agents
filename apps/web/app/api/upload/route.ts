@@ -342,6 +342,47 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  /**
+   * AN IDENTITY CARD WE COULD NOT READ AT ALL IS NOT ACCEPTED (24 Dec 2026).
+   *
+   * The staging retest of the plant photo: the classifier returned no type and
+   * no values at all, so the `other` refusal below never fired and the plant
+   * went in as the representative's Emirates ID. On an identity slot, a read
+   * that ran and found nothing — no type, no fields, no name — is refused with
+   * a request for a clearer copy. A read that FAILED (threw) is not: that is
+   * our outage, not the customer's file, and the review team backstops it.
+   */
+  {
+    const acceptedHere = acceptedDocTypes(key, reqLabel);
+    const idSlot = Boolean(acceptedHere?.includes("emirates_id") || acceptedHere?.includes("passport"));
+    const readNothing =
+      !extractionError &&
+      Boolean(journeyForExtraction) &&
+      !extraction.docType &&
+      !Object.keys(extraction.values ?? {}).length &&
+      !extraction.holderName;
+    if (idSlot && readNothing) {
+      const idName = acceptedHere!.includes("emirates_id")
+        ? sessionLocale === "ar" ? "هوية إماراتية" : "an Emirates ID"
+        : sessionLocale === "ar" ? "جواز سفر" : "a passport";
+      const unreadReason =
+        sessionLocale === "ar"
+          ? `لم نتمكن من قراءة ${idName} من هذا الملف. يرجى رفع صورة أو نسخة واضحة من "${reqLabel}".`
+          : `We couldn't read ${idName} from this file. Please upload a clear photo or scan of the "${reqLabel}".`;
+      const state = await mutateCase(caseRow.caseId, (fresh) =>
+        setDocument(agent.definition, fresh, { key, status: "rejected", fileName: file.name, rejectionReason: unreadReason })
+      );
+      await audit({
+        agentId: agent.id,
+        conversationId,
+        actor: "system",
+        action: "document_rejected_wrong_type",
+        payload: { key, fileName: file.name, classified: null, reason: "identity slot, nothing read" },
+      });
+      return NextResponse.json({ case: state, slot: key, rejected: true, reason: unreadReason });
+    }
+  }
+
   // Document TYPE validation (Round-1-internal FB-1443/1449/1451/1452/1455):
   // when the slot maps to a known document family and the vision model
   // confidently classified the file as something else (another official doc, a
