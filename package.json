@@ -14,7 +14,9 @@
     "db:push": "npm run push --workspace @dialog/db",
     "db:seed": "npm run seed --workspace @dialog/db",
     "embed:build": "npm run build --workspace @dialog/embed",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "test:security": "npm run test:security --workspace apps/web",
+    "test": "npm run test:security"
   },
   "engines": {
     "node": ">=20"
