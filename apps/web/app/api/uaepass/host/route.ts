@@ -3,6 +3,7 @@ import { getAgentBySlug } from "@/lib/agents";
 import { markAuthenticated } from "@/lib/conversation";
 import { epUsersBaseUrl, hostTokenConfigured, introspectEmiratesPostToken, verifyHostToken } from "@/lib/hostToken";
 import { log } from "@/lib/logger";
+import { mayUseConversation } from "@/lib/conversationAccess";
 
 export const runtime = "nodejs";
 
@@ -68,12 +69,18 @@ export async function POST(req: NextRequest) {
   // Attach the verified identity when we already have a conversation. With no
   // conversation yet there is nothing to attach it to and nothing to do: the first
   // chat turn carries the same token and authenticates there.
-  if (cid) {
+  // The identity is attached only to a conversation the caller holds the token
+  // for (lib/conversationToken; pentest 2026-12, 7X-F27's root cause). Quoting
+  // somebody else's id used to stamp this caller's identity onto it. Without
+  // the token the sign-in itself still stands: the chat turn re-verifies the
+  // same host token against the caller's own conversation.
+  const own = cid && (await mayUseConversation(req, cid)) ? cid : undefined;
+  if (own) {
     try {
-      await markAuthenticated(cid, sub);
+      await markAuthenticated(own, sub);
     } catch (e) {
       log.error("host_session_attach_failed", e, { agentId: agent.id, conversationId: cid });
     }
   }
-  return NextResponse.json({ ok: true, cid: cid ?? null });
+  return NextResponse.json({ ok: true, cid: own ?? null });
 }

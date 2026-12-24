@@ -5,6 +5,8 @@ import { epUsersBaseUrl, hostTokenConfigured, introspectEmiratesPostToken, verif
 import { mintHandoff, readHandoff, HANDOFF_TTL_MS } from "@/lib/handoff";
 import { log } from "@/lib/logger";
 import { isMaster, delegateSlugs, defaultDelegate } from "@/lib/masterAgent";
+import { mayUseConversation } from "@/lib/conversationAccess";
+import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 
 export const runtime = "nodejs";
 
@@ -58,7 +60,13 @@ export async function POST(req: NextRequest) {
       // something to tell whoever is holding the code.
       return NextResponse.json({ ok: false, error: "invalid_handoff" }, { status: 401 });
     }
-    return NextResponse.json({ ok: true, conversationId: r.claims.cid, agent: r.claims.agent });
+    // A code only this server can mint, naming this conversation, redeemed in
+    // time: that is proof enough that the conversation is the caller's, so the
+    // conversation's token goes back with its id (lib/conversationToken).
+    return withConversationCookie(
+      req,
+      NextResponse.json({ ok: true, conversationId: r.claims.cid, conversationToken: issueConversationToken(req, r.claims.cid), agent: r.claims.agent })
+    );
   }
 
   // --- Mint ---------------------------------------------------------------
@@ -123,9 +131,13 @@ export async function POST(req: NextRequest) {
   }
 
   const locale = body.locale === "ar" ? "ar" : "en";
+  // An existing conversation is signed in only if it is the caller's (they hold
+  // its token). A valid sign-in of one's own must not be attachable to somebody
+  // else's conversation by quoting its id (pentest 2026-12, 7X-F27's root cause).
+  const ownCid = body.cid && (await mayUseConversation(req, body.cid)) ? body.cid : undefined;
   const session = await getOrCreateSession({
     agentId: owner.id,
-    conversationId: body.cid,
+    conversationId: ownCid,
     locale,
     authenticated: false,
   });
@@ -148,6 +160,10 @@ export async function POST(req: NextRequest) {
     ok: true,
     handoff,
     conversationId: session.conversationId,
+    // For an app that keeps the id to resume later: the id alone no longer
+    // opens the conversation (lib/conversationToken). The caller has just
+    // proved who the customer is and the conversation is theirs.
+    conversationToken: issueConversationToken(req, session.conversationId),
     expiresIn: Math.floor(HANDOFF_TTL_MS / 1000),
     agent: ownerSlug,
   });

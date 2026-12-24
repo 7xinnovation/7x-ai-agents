@@ -46,6 +46,7 @@ import {
 import { getAgentBySlug } from "@/lib/agents";
 import { getCase, getOrCreateSession } from "@/lib/conversation";
 import { POST as chatPost } from "@/app/api/chat/route";
+import { markInternalRequest } from "@/lib/internalRequest";
 import { log } from "@/lib/logger";
 import { parseReply, type ReplyBlock } from "./blocks";
 import { DIALOG_REPLY_EXTENSION, type A2AAgentEntry } from "./catalogue";
@@ -232,7 +233,10 @@ async function runEngineTurn(input: {
   const headers = new Headers({ "content-type": "application/json", accept: "text/event-stream" });
   if (ctx.forwardedHost) headers.set("x-forwarded-host", ctx.forwardedHost);
   if (ctx.forwardedProto) headers.set("x-forwarded-proto", ctx.forwardedProto);
-  const req = new NextRequest(new URL("/api/chat", ctx.origin), { method: "POST", headers, body: JSON.stringify(body) });
+  // In-process and already authenticated at the A2A doorway: marked so the chat
+  // route neither asks it for a conversation token nor meters it as an anonymous
+  // visitor (lib/internalRequest).
+  const req = markInternalRequest(new NextRequest(new URL("/api/chat", ctx.origin), { method: "POST", headers, body: JSON.stringify(body) }));
 
   const out: TurnOutcome = {
     text: "",

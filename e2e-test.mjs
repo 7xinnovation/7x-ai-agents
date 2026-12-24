@@ -4,6 +4,10 @@
 const BASE = "http://localhost:4500";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "change-me"; // set ADMIN_PASSWORD to match your .env when running
 let ADMIN_COOKIE = ""; // populated by adminLogin()
+// Conversation tokens issued by the server (the `session` event). A conversation
+// id alone no longer reads or continues a conversation; every request presents these.
+const TOKENS = new Set();
+const convHeaders = () => (TOKENS.size ? { "X-Conversation-Token": [...TOKENS].join(", ") } : {});
 
 async function adminLogin(password = ADMIN_PASSWORD) {
   const res = await fetch(`${BASE}/api/admin/login`, {
@@ -28,7 +32,7 @@ function section(t) { results.push(`\n━━ ${t} ━━`); }
 async function chat({ agentSlug, userMessage, conversationId, locale = "en", authenticated = false, uaePassToken }) {
   const res = await fetch(`${BASE}/api/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...convHeaders() },
     body: JSON.stringify({ agentSlug, userMessage, conversationId, locale, authenticated, uaePassToken }),
   });
   if (!res.body) throw new Error("no stream");
@@ -46,7 +50,7 @@ async function chat({ agentSlug, userMessage, conversationId, locale = "en", aut
       if (!line) continue;
       let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
       events.push(ev);
-      if (ev.type === "session") convId = ev.conversationId;
+      if (ev.type === "session") { convId = ev.conversationId; if (ev.conversationToken) TOKENS.add(ev.conversationToken); }
       else if (ev.type === "text") text += ev.delta;
       else if (ev.type === "case") state = ev.state;
       else if (ev.type === "citation") citations.push(ev.source);
@@ -167,7 +171,11 @@ async function run() {
   section("REST · Public agent config");
   let res = await fetch(`${BASE}/api/agents/nxn-dialog`);
   check("GET /api/agents/nxn-dialog → 200", res.status === 200, `status=${res.status}`);
-  if (res.status === 200) { const j = await res.json(); check("agent config has journeys", Array.isArray(j.journeys ?? j.definition?.journeys) || !!j.slug); }
+  if (res.status === 200) {
+    const j = await res.json();
+    check("public agent config names the agent", !!j.slug);
+    check("public agent config carries no journeys, intents or origin allow-list", j.journeys === undefined && j.intents === undefined && j.allowedOrigins === undefined);
+  }
 
   section("REST · Intent classifier");
   res = await fetch(`${BASE}/api/classify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agentSlug: "nxn-dialog", message: "I want to track a parcel" }) });
@@ -176,10 +184,10 @@ async function run() {
 
   section("REST · Conversation resume");
   if (nxnConv) {
-    res = await fetch(`${BASE}/api/conversations/${nxnConv}`);
+    res = await fetch(`${BASE}/api/conversations/${nxnConv}`, { headers: convHeaders() });
     check("GET /api/conversations/:id → 200", res.status === 200, `status=${res.status}`);
     if (res.status === 200) { const j = await res.json(); check("resume returns messages array", Array.isArray(j.messages), `keys=${Object.keys(j)}`); }
-    res = await fetch(`${BASE}/api/conversations/${nxnConv}`);
+    res = await fetch(`${BASE}/api/conversations/${nxnConv}`, { headers: convHeaders() });
     const j2 = res.status === 200 ? await res.json() : {};
     check("resume does NOT leak audit log (public)", !("audit" in j2), `keys=${Object.keys(j2)}`);
   }

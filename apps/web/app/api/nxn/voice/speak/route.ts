@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { modelCallAllowed, tooManyRequests } from "@/lib/rateLimit";
 import WebSocket from "ws";
 import { log } from "@/lib/logger";
 import { ECHONOVA_TTS_URL, echonovaChunks, echonovaVoiceFor, forEchoNova } from "@/lib/echonovaVoice";
@@ -254,6 +255,9 @@ async function speakEchoNova(textReady: Promise<string>, locale: SpeechLocale): 
 }
 
 export async function POST(req: NextRequest) {
+  // Anonymous and paid per call: metered per client address (lib/rateLimit, 7X-F50's root cause).
+  const allowed = modelCallAllowed(req, "voice-speak");
+  if (!allowed.ok) return tooManyRequests(allowed);
   if (!(SPEECH_URL && SPEECH_KEY) && !ECHONOVA_KEY) return unavailable("no voice engine configured", 501);
   let text = "";
   let locale: SpeechLocale = "en";

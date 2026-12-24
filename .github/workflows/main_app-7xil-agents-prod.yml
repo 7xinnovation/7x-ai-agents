@@ -47,6 +47,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Regression tests for the December 2026 penetration test (conversation
+      # tokens, rate limits, the public agent config). They need no database, no
+      # secrets and no network, and a failure stops the deploy. The third file
+      # in the script replays the findings against a local Postgres and skips
+      # itself here, where there is none.
+      - name: Security regression tests
+        run: npm run test:security
+
       # The root script builds every workspace; apps/web is the deployable one.
       - name: Build
         run: npm run build --workspace apps/web

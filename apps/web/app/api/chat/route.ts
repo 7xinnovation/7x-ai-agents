@@ -102,6 +102,10 @@ import { setAutoRenew } from "@/lib/nxnAutoRenew";
 import { pulseServiceFor, pulseSurveyToken, pulseIsSandbox } from "@/lib/customerPulse";
 import { log } from "@/lib/logger";
 import { withTurnstileToken, hasTurnstileToken } from "@/lib/turnstile";
+import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
+import { provenChatConversations } from "@/lib/conversationAccess";
+import { chatTurnAllowed, clientAddress } from "@/lib/rateLimit";
+import { isInternalRequest } from "@/lib/internalRequest";
 import type { EpglCaseFile } from "@/lib/epglComposite";
 import { isEpglCompositeTool, documentCompositeBody, documentOutcomes, sendableDocumentKeys, inBatches, holderOf, type EpglDocumentSlot } from "@/lib/epglComposite";
 
@@ -1200,12 +1204,37 @@ function keyDeliveryAddressFrom(data: Record<string, unknown>): Record<string, s
   };
 }
 
+/**
+ * WHO IS ASKING, AND HOW OFTEN (pentest 2026-12: 7X-F27, 7X-F50).
+ *
+ * Two things happen before a turn is allowed to cost anything or touch a row.
+ *
+ * 1. THE CONVERSATION MUST BE THE CALLER'S. An id is a name, not a key: the
+ *    caller proves a conversation is theirs with the token the server issued
+ *    when it was created (lib/conversationToken). An id offered without it is
+ *    dropped, so the turn opens a new conversation instead of appending to
+ *    somebody else's. Every `session` event below carries the token for the
+ *    conversation it names, which is how the widget comes to hold it.
+ *
+ * 2. THE TURN IS METERED (lib/rateLimit) per client address and per proven
+ *    conversation. This endpoint is anonymous by design and every turn is a
+ *    paid model call; it answered as many as were sent. A refused turn is an
+ *    HTTP 429 whose body is still a well-formed stream with one line of text,
+ *    because the widget renders whatever stream it is given and a customer
+ *    who typed too fast deserves a sentence rather than a spinner.
+ *
+ * Requests the server makes to itself in-process (the A2A task engine) are
+ * neither: they were authenticated and metered where they came in, and the
+ * conversation ids they carry are read from our own task store.
+ */
 export async function POST(req: NextRequest) {
-  const parsed = Body.safeParse(await req.json());
+  const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: parsed.error.flatten() }), { status: 400 });
   }
-  const body = parsed.data;
+  const admitted = await admitTurn(req, parsed.data);
+  if (admitted instanceof Response) return admitted;
+  const body = admitted;
 
   // A message over the size cap never reaches the model (lib/messageSize):
   // 7 Dec 2026 prod had first turns refused at 2,099,214 tokens.
@@ -1229,8 +1258,40 @@ export async function POST(req: NextRequest) {
   const agent = await getAgentBySlug(body.agentSlug);
   if (!agent) return new Response(JSON.stringify({ error: "agent_not_found" }), { status: 404 });
 
-  if (isMaster(agent.definition)) return masterTurn(req, body, agent);
-  return agentTurn(req, body, agent);
+  // The response also carries the fallback cookie for any conversation this
+  // turn was issued a token for (lib/conversationToken).
+  return withConversationCookie(req, await (isMaster(agent.definition) ? masterTurn(req, body, agent) : agentTurn(req, body, agent)));
+}
+
+/** The two checks described above POST: whose conversation, and how often. */
+async function admitTurn(req: NextRequest, input: ChatBody): Promise<ChatBody | Response> {
+  let body = input;
+  if (!isInternalRequest(req)) {
+    const vetted = await provenChatConversations(req, body);
+    if (vetted.dropped) log.warn("conversation_token_missing", { agentSlug: body.agentSlug, route: "chat", dropped: vetted.dropped });
+    body = vetted.body;
+
+    const verdict = chatTurnAllowed(clientAddress(req), body.conversationId);
+    if (!verdict.ok) {
+      log.warn("chat_rate_limited", { agentSlug: body.agentSlug, conversationId: body.conversationId ?? null, retryAfter: verdict.retryAfter });
+      const reply =
+        body.locale === "ar"
+          ? "تصل الرسائل أسرع مما يمكنني الرد عليها. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى."
+          : "Messages are arriving faster than I can answer them. Please wait a moment and try again.";
+      const enc = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
+            c.enqueue(enc.encode(sse({ type: "done", message: reply })));
+            c.close();
+          },
+        }),
+        { status: 429, headers: { ...SSE_HEADERS, "Retry-After": String(verdict.retryAfter) } }
+      );
+    }
+  }
+  return body;
 }
 
 const SSE_HEADERS = { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" };
@@ -1352,6 +1413,7 @@ async function masterTurn(req: NextRequest, body: ChatBody, master: LoadedAgent)
       authenticated: body.authenticated,
       userRef: body.userRef,
     });
+    const conversationToken = issueConversationToken(req, session.conversationId);
     const resumed = Boolean(conversationId && session.conversationId === conversationId && session.history.length);
     const last = resumed ? await lastReplyIn(session.conversationId).catch(() => null) : null;
     const label = tr(def.delegates!.find((d) => d.slug === target)!.label, body.locale);
@@ -1365,7 +1427,7 @@ async function masterTurn(req: NextRequest, body: ChatBody, master: LoadedAgent)
       new ReadableStream({
         start(c) {
           c.enqueue(enc.encode(sse({ type: "agent", agentSlug: target, master: def.slug, switched: Boolean(current && current !== target), reason: resumed ? "label-resume" : "label-open" })));
-          c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+          c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId, conversationToken })));
           if (resumed) c.enqueue(enc.encode(sse({ type: "case", state: session.state })));
           c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
           c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: reply })));
@@ -1417,6 +1479,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     authenticated: body.authenticated,
     userRef: body.userRef,
   });
+  const conversationToken = issueConversationToken(req, session.conversationId);
 
   // Dynamic tools from the agent's API integrations for the ACTIVE environment.
   // Auth precedence: live UAE PASS passthrough > this conversation's stored session
@@ -2271,7 +2334,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
     return new Response(
       new ReadableStream({
         start(c) {
-          c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+          c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId, conversationToken })));
           c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: "" })));
           c.close();
         },
@@ -2402,7 +2465,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       return new Response(
         new ReadableStream({
           start(c) {
-            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId, conversationToken })));
             c.enqueue(enc.encode(sse({ type: "text", delta: reply })));
             c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: reply })));
             c.close();
@@ -2454,7 +2517,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       return new Response(
         new ReadableStream({
           start(c) {
-            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId, conversationToken })));
             c.enqueue(enc.encode(sse({ type: "case", state: session.state })));
             c.enqueue(enc.encode(sse({ type: "text", delta: fixed.reply })));
             c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: fixed.reply })));
@@ -2774,7 +2837,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       return new Response(
         new ReadableStream({
           start(c) {
-            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId })));
+            c.enqueue(enc.encode(sse({ type: "session", conversationId: session.conversationId, conversationToken })));
             c.enqueue(enc.encode(sse({ type: "done", state: session.state, message: "" })));
             c.close();
           },
@@ -4631,6 +4694,8 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         send({
           type: "session",
           conversationId: session.conversationId,
+          // The key to this conversation; see the note above POST.
+          conversationToken,
           // What the SERVER holds, so the header cannot say "Sign in" on a
           // conversation that is signed in (FB-2498, 7 December 2026).
           authenticated: session.authenticated,

@@ -15,10 +15,10 @@ export default async function EmbedPage({
   searchParams,
 }: {
   params: Promise<{ agent: string }>;
-  searchParams: Promise<{ locale?: string; embedded?: string; cid?: string; upt?: string; journey?: string; box?: string; emirate?: string }>;
+  searchParams: Promise<{ locale?: string; embedded?: string; cid?: string; ct?: string; upt?: string; journey?: string; box?: string; emirate?: string }>;
 }) {
   const { agent: slug } = await params;
-  const { locale, cid, upt, embedded, journey, box, emirate } = await searchParams;
+  const { locale, cid, ct, upt, embedded, journey, box, emirate } = await searchParams;
   const agent = await getAgentBySlug(slug);
   if (!agent) notFound();
 
@@ -56,7 +56,7 @@ export default async function EmbedPage({
   // Open straight into a journey — "Renew" pressed beside a box on the host's
   // page or in the app (2026-10-08): ?journey=personal_po_box_renewal&box=450293&emirate=DXB
   const initialStart = journey || box ? { journey, box, emirate } : undefined;
-  return <Experience agent={pub} initialLocale={initialLocale} initialConversationId={cid} uaePassToken={upt} embedded={embedded === "1"} initialStart={initialStart} />;
+  return <Experience agent={pub} initialLocale={initialLocale} initialConversationId={cid} initialConversationToken={ct} uaePassToken={upt} embedded={embedded === "1"} initialStart={initialStart} />;
 }
 
 /** Can the mobile app's Emirates Post sign-in be checked by this agent? */
