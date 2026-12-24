@@ -5,10 +5,12 @@ const BASE = "http://localhost:4500";
 let pass = 0, fail = 0; const out = [];
 const check = (n, c, d = "") => { if (c) { pass++; out.push(`  ✅ ${n}`); } else { fail++; out.push(`  ❌ ${n}${d ? " — " + d : ""}`); } };
 const section = (t) => out.push(`\n━━ ${t} ━━`);
+// Conversation tokens issued by the server (the `session` event); presented on every later turn.
+const TOKENS = new Set();
 
 async function chat({ agentSlug, userMessage, conversationId, authenticated = false, userRef }) {
   const res = await fetch(`${BASE}/api/chat`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", ...(TOKENS.size ? { "X-Conversation-Token": [...TOKENS].join(", ") } : {}) },
     body: JSON.stringify({ agentSlug, userMessage, conversationId, locale: "en", authenticated, userRef }),
   });
   const reader = res.body.getReader(); const dec = new TextDecoder();
@@ -21,7 +23,7 @@ async function chat({ agentSlug, userMessage, conversationId, authenticated = fa
       const line = p.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
       let e; try { e = JSON.parse(line.slice(6)); } catch { continue; }
       ev.push(e);
-      if (e.type === "session") convId = e.conversationId;
+      if (e.type === "session") { convId = e.conversationId; if (e.conversationToken) TOKENS.add(e.conversationToken); }
       else if (e.type === "text") text += e.delta;
       else if (e.type === "case") state = e.state;
       else if (e.type === "done" && e.state) state = e.state;

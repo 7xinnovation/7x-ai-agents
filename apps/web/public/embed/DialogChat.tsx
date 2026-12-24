@@ -68,8 +68,14 @@ export interface DialogChatProps {
    * access log or the WebView's history. Nothing here persists it.
    */
   accessToken?: string;
-  /** Resume a conversation the customer already had. */
+  /** Resume a conversation the customer already had. Needs `conversationToken` with it. */
   conversationId?: string;
+  /**
+   * The token the service issued for `conversationId` (returned beside it, as
+   * `conversationToken`, by /api/embed/handoff). An id is a name, not a key:
+   * without its token the conversation is not resumed and a new one opens.
+   */
+  conversationToken?: string;
   style?: ViewStyle;
   /**
    * Called once with the reference when a request is actually recorded by the
@@ -93,6 +99,7 @@ export function DialogChat({
   locale,
   accessToken,
   conversationId,
+  conversationToken,
   style,
   onCompleted,
 }: DialogChatProps) {
@@ -104,6 +111,7 @@ export function DialogChat({
   const params = new URLSearchParams({ embedded: "1" });
   if (locale) params.set("locale", locale);
   if (conversationId) params.set("cid", conversationId);
+  if (conversationId && conversationToken) params.set("ct", conversationToken);
   const uri = `${base}/embed/${encodeURIComponent(agent)}?${params.toString()}`;
 
   /**

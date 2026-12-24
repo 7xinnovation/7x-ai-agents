@@ -3,6 +3,7 @@ import { z } from "zod/v3";
 import { setField, findJourney } from "@dialog/core";
 import { getAgentBySlug } from "@/lib/agents";
 import { getCase, saveCase, audit } from "@/lib/conversation";
+import { mayUseConversation } from "@/lib/conversationAccess";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,10 @@ export const runtime = "nodejs";
  *  - where the journey curates editability (FB-1566), only fields marked
  *    `editable: true` — the customer's own contact details — can be changed;
  *    values read off an official document stay as the document stated them;
- *  - the same field validation as collect_field applies.
+ *  - the same field validation as collect_field applies;
+ *  - and only the conversation's holder may edit it at all: the caller presents
+ *    the conversation's token (lib/conversationToken; pentest 2026-12, same
+ *    root cause as 7X-F27). Quoting the id was enough before.
  */
 const Body = z.object({
   agentSlug: z.string(),
@@ -28,9 +32,10 @@ const Body = z.object({
 const PROTECTED_KEY = /(_consent|_accepted|_acknowledged)(_at)?$/;
 
 export async function POST(req: NextRequest) {
-  const parsed = Body.safeParse(await req.json());
+  const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   const { agentSlug, conversationId, key, value } = parsed.data;
+  if (!(await mayUseConversation(req, conversationId))) return NextResponse.json({ error: "conversation_not_found" }, { status: 404 });
 
   const agent = await getAgentBySlug(agentSlug);
   if (!agent) return NextResponse.json({ error: "agent_not_found" }, { status: 404 });
