@@ -64,7 +64,8 @@ That is the integration. The rest of this document is the detail behind it.
 | `agent` | **yes** | `nxn-dialog` |
 | `accessToken` | no, but see below | The customer's Emirates Post access token |
 | `locale` | no | `"en"` or `"ar"` |
-| `conversationId` | no | Resume a conversation the customer already had |
+| `conversationId` | no | Resume a conversation the customer already had. Pass `conversationToken` with it |
+| `conversationToken` | no | The token issued for that conversation (`conversationToken` in the `/api/embed/handoff` response). Without it the id is not honoured and a new conversation opens |
 | `onCompleted` | no | `(reference: string) => void`, once per completed request |
 | `style` | no | Merged over `flex: 1` |
 

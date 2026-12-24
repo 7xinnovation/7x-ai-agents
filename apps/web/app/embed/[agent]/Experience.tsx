@@ -48,6 +48,11 @@ import { showSurvey } from "./customerPulse";
 import { maskForDisplay } from "@/lib/maskIdentity";
 import { openExternal, isNative, postNative, nativeToken, nativeHandoff, onNativeEvent, type ExternalWindow } from "./nativeBridge";
 import { humanizeKey, humanizeValue } from "./humanize";
+// `fetch` in this file is the widget's own: the same call, with the conversation
+// tokens this browser holds added to requests to our API (see
+// ./conversationTokens). Imported under the plain name on purpose, so a call
+// added here later carries them without anyone having to remember to.
+import { apiFetch as fetch, rememberConversationToken, conversationTokenFor } from "./conversationTokens";
 
 /**
  * The Mira presence: the MIRA PEARL from the Mira Pearl Dev Kit (3 December
@@ -723,6 +728,7 @@ export function Experience({
   agent: front,
   initialLocale,
   initialConversationId,
+  initialConversationToken,
   uaePassToken,
   embedded,
   initialStart,
@@ -730,6 +736,8 @@ export function Experience({
   agent: PublicAgent;
   initialLocale: Locale;
   initialConversationId?: string;
+  /** The token for `initialConversationId` when the address carried one (?ct=). */
+  initialConversationToken?: string;
   uaePassToken?: string;
   /** Rendered inside the launcher iframe, so the host can be asked to expand. */
   embedded?: boolean;
@@ -1375,7 +1383,11 @@ export function Experience({
   // phone). The mobile page keys off agent slug + conversation id.
   const openQrHandoff = useCallback(() => {
     if (!convId.current || typeof window === "undefined") return;
-    setQrUrl(`${window.location.origin}/m/${agent.slug}/${convId.current}`);
+    // The conversation's token rides in the FRAGMENT: the phone needs it to read
+    // and upload to this conversation, and a fragment is never sent to a server
+    // or written to its logs.
+    const ct = conversationTokenFor(convId.current);
+    setQrUrl(`${window.location.origin}/m/${agent.slug}/${convId.current}${ct ? `#t=${ct}` : ""}`);
   }, [agent.slug, storageKey]);
 
   // Context for in-chat upload widgets (feedback: keep the upload in the chat).
@@ -1720,7 +1732,8 @@ export function Experience({
           body: JSON.stringify({ agent: masterSlug ?? agent.slug, handoff }),
         });
         if (!res.ok) return false;
-        const data = (await res.json()) as { conversationId?: string; agent?: string };
+        const data = (await res.json()) as { conversationId?: string; conversationToken?: string; agent?: string };
+        rememberConversationToken(data.conversationId, data.conversationToken);
         if (masterSlug && data.agent && front.delegates?.some((d) => d.slug === data.agent)) {
           /**
            * THE APP'S SIGN-IN IS NOT EVERY SERVICE'S (11 November).
@@ -1818,14 +1831,19 @@ export function Experience({
       initialConversationId ??
       (typeof window !== "undefined" ? window.localStorage.getItem(storageKey) : null);
     if (!saved) { setResumed(true); return; }
+    // A conversation named in the address arrives with its token beside it.
+    if (initialConversationId) rememberConversationToken(initialConversationId, initialConversationToken);
     (async () => {
       try {
         const res = await fetch(`/api/conversations/${saved}`);
         if (!res.ok) {
+          // Not ours to resume (no token for it, closed, or gone): forget it and
+          // the next message opens a new conversation.
           window.localStorage.removeItem(storageKey);
           return;
         }
         const data = await res.json();
+        rememberConversationToken(data.conversationId, data.conversationToken);
         convId.current = data.conversationId;
         setAuthenticated(Boolean(data.authenticated));
         setCaseState(data.case);
@@ -1852,6 +1870,7 @@ export function Experience({
       setAuthReason(null);
       const cid = params.get("cid");
       if (cid) {
+        rememberConversationToken(cid, params.get("ct"));
         convId.current = cid;
         try { window.localStorage.setItem(storageKey, cid); } catch { /* ignore */ }
       }
@@ -1928,8 +1947,9 @@ export function Experience({
           body: JSON.stringify({ agent: agent.slug, from: leaving }),
         });
         if (res.ok) {
-          const data = (await res.json()) as { conversationId?: string };
+          const data = (await res.json()) as { conversationId?: string; conversationToken?: string };
           if (data.conversationId) {
+            rememberConversationToken(data.conversationId, data.conversationToken);
             convId.current = data.conversationId;
             try { window.localStorage.setItem(storageKey, data.conversationId); } catch { /* private mode */ }
             return;
@@ -2219,6 +2239,7 @@ export function Experience({
     try {
       const u = new URL(window.location.href);
       for (const k of ["cid", "uaepass", "upt"]) u.searchParams.delete(k);
+      u.searchParams.delete("ct");
       window.history.replaceState({}, "", u.pathname + (u.search ? u.search : ""));
     } catch { /* not a URL we can rewrite */ }
     try {
@@ -2469,9 +2490,10 @@ export function Experience({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ agent: agent.slug, cid: convId.current ?? undefined, locale }),
           });
-          const data = res.ok ? ((await res.json()) as { claim?: string; conversationId?: string }) : {};
+          const data = res.ok ? ((await res.json()) as { claim?: string; conversationId?: string; conversationToken?: string }) : {};
           if (!data.claim || !data.conversationId) throw new Error("no claim");
           const cid = data.conversationId;
+          rememberConversationToken(cid, data.conversationToken);
           convId.current = cid;
           if (masterSlug && activeRef.current) {
             try { window.localStorage.setItem(convMapKey, JSON.stringify({ ...readConvMap(), [activeRef.current]: cid })); } catch { /* private mode */ }
@@ -2714,6 +2736,9 @@ export function Experience({
       const base =
         `/api/uaepass/login?agent=${encodeURIComponent(agent.slug)}` +
         `&cid=${encodeURIComponent(convId.current ?? "")}` +
+        // A navigation cannot carry a header, so the token that proves the
+        // conversation is ours goes beside its id.
+        `&ct=${encodeURIComponent(conversationTokenFor(convId.current) ?? "")}` +
         `&returnTo=${encodeURIComponent(returnTo)}${mock}${swap}`;
       const win = openExternal(`${base}&popup=1`, { name: "dlg-uaepass", kind: "signin" });
       /**
@@ -2775,12 +2800,13 @@ export function Experience({
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return;
-      const m = e.data as { source?: string; status?: string; cid?: string | null };
+      const m = e.data as { source?: string; status?: string; cid?: string | null; ct?: string | null };
       if (m?.source !== "dialog-uaepass") return;
       if (m.status === "ok") {
         setAuthenticated(true);
         setAuthReason(null);
         if (m.cid) {
+          rememberConversationToken(m.cid, m.ct);
           convId.current = m.cid;
           try { window.localStorage.setItem(storageKey, m.cid); } catch { /* ignore */ }
         }
@@ -2937,6 +2963,9 @@ export function Experience({
           return;
         }
         if (ev.type === "session") {
+          // The key to the conversation, issued with it; every later request
+          // presents it (see ./conversationTokens).
+          rememberConversationToken(ev.conversationId, ev.conversationToken);
           convId.current = ev.conversationId;
           // The header follows the server (FB-2498): a conversation the server
           // signed in is shown signed in, with its profile menu to sign out.

@@ -93,9 +93,11 @@ async function main() {
     /const curated = fields\.some\(\(f\) => f\.editable !== undefined\)/.test(expSrc));
   check("FB-1566", "uncurated agents keep the original behaviour",
     /curated \? f\.editable === true : true/.test(expSrc));
-  check("FB-1566", "the flag reaches the browser through both projections",
+  // One projection since the December 2026 penetration test (7X-F42): the
+  // public endpoint returns the launcher placement only and lists no fields.
+  check("FB-1566", "the flag reaches the browser through the widget's projection, and the public endpoint lists no fields",
     /editable: f\.editable/.test(src("app/embed/[agent]/page.tsx")) &&
-    /editable: f\.editable/.test(src("app/api/agents/[agent]/route.ts")));
+    !/f\.editable/.test(src("app/api/agents/[agent]/route.ts")));
   for (const j of journeys)
     check("FB-1566", `"${j.key}" forbids overwriting document values on request alone`,
       /Never silently change a document-sourced value on the customer's word alone/.test(j.guidance ?? ""));

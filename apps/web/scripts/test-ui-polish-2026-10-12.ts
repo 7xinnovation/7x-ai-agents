@@ -27,7 +27,11 @@ console.log("\nThe widget uses them, with the journey's own labels first");
 const exp = src("../app/embed/[agent]/Experience.tsx");
 check("field labels fall back to humanised keys, not raw keys", /const fieldLabel = useCallback\(\(k: string\) => labelMap\.get\(k\) \?\? humanizeKey\(k\)/.test(exp) && !/labelMap\.get\(k\) \?\? k\b/.test(exp) && !/labelMap\.get\(m\.key\) \?\? m\.key/.test(exp));
 check("values show the option's label when the field has options, else the humanised value", /return optionLabels\.get\(k\)\?\.get\(raw\) \?\? humanizeValue\(raw, locale\);/.test(exp) && /\{maskForDisplay\(k, fieldValue\(k, v\)\)\}/.test(exp));
-check("options reach the widget from both assemblies and the public type", /options\?: \{ value: string; label: LocalizedString \}\[\];/.test(src("../app/embed/[agent]/types.ts")) && /editable: f\.editable, options: f\.options \}\)\),/.test(src("../app/embed/[agent]/page.tsx")) && /editable: f\.editable, options: f\.options \}\)\),/.test(src("../app/api/agents/[agent]/route.ts")));
+// The public endpoint (app/api/agents/[agent]/route.ts) used to be a second
+// assembly of the widget's config. Since the December 2026 penetration test
+// (7X-F42) it returns the launcher placement only: the widget's one assembly is
+// the server-rendered page, and the endpoint is checked for NOT carrying this.
+check("options reach the widget from its assembly and the public type; the public endpoint lists none", /options\?: \{ value: string; label: LocalizedString \}\[\];/.test(src("../app/embed/[agent]/types.ts")) && /editable: f\.editable, options: f\.options \}\)\),/.test(src("../app/embed/[agent]/page.tsx")) && !/f\.options/.test(src("../app/api/agents/[agent]/route.ts")) && !/f\.options/.test(src("../lib/publicAgentConfig.ts")));
 
 console.log("\nThe stylesheet");
 const css = src("../app/globals.css");

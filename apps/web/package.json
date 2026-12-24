@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:security": "tsx scripts/test-pentest-2026-12.ts && tsx scripts/test-pentest-2026-12-handlers.ts && tsx scripts/test-pentest-2026-12-routes.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",

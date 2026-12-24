@@ -14,6 +14,7 @@ import { getDb, documents as documentsTable, conversations } from "@dialog/db";
 import { eq } from "drizzle-orm";
 import type { DocumentRequirement } from "@dialog/config";
 import { getAgentBySlug } from "@/lib/agents";
+import { mayUseConversation } from "@/lib/conversationAccess";
 import { ensureAdapters } from "@/lib/registry";
 import { getCase, mutateCase, audit } from "@/lib/conversation";
 import { acceptedDocTypes, expiredForSlot } from "@/lib/documentSlots";
@@ -138,6 +139,15 @@ export async function POST(req: NextRequest) {
 
   if (!agentSlug || !conversationId || !key || !(file instanceof File)) {
     return NextResponse.json({ error: "missing_fields" }, { status: 400 });
+  }
+
+  // A document lands on a case only from that conversation's holder: the widget
+  // sends the conversation's token in its header, the phone upload page (which
+  // got it from the QR code) the same way or as a form field (pentest 2026-12,
+  // same root cause as 7X-F27 — quoting an id used to be enough to put a file
+  // on somebody else's application).
+  if (!(await mayUseConversation(req, conversationId, form.get("conversationToken")))) {
+    return NextResponse.json({ error: "conversation_not_found" }, { status: 404 });
   }
 
   const agent = await getAgentBySlug(agentSlug);

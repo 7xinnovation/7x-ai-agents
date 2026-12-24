@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAgentBySlug } from "@/lib/agents";
 import { carrySessionForward } from "@/lib/conversation";
 import { log } from "@/lib/logger";
+import { mayUseConversation } from "@/lib/conversationAccess";
+import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 
 export const runtime = "nodejs";
 
@@ -17,11 +19,15 @@ export const runtime = "nodejs";
  * conversation therefore has no session, and the widget had nothing in hand to
  * give it one.
  *
- * So the server moves it — see carrySessionForward, which also explains why this
- * is not a new capability: a conversation id is ALREADY a session bearer, since
- * every /api/chat turn quoting one continues as that customer. This hands the
- * same holder the same session in a fresh conversation, and refuses an id that
- * was never signed in.
+ * So the server moves it — see carrySessionForward. This hands the same holder
+ * the same session in a fresh conversation, and refuses an id that was never
+ * signed in.
+ *
+ * "The same holder" is now checked rather than assumed (pentest 2026-12, same
+ * root cause as 7X-F27). The id alone used to carry the session: anyone quoting
+ * a signed-in conversation's id was handed a new conversation signed in as that
+ * customer. The caller must present the token of the conversation they are
+ * leaving (lib/conversationToken), and is given the new one's.
  */
 export async function POST(req: NextRequest) {
   let body: { agent?: string; from?: string } = {};
@@ -33,6 +39,7 @@ export async function POST(req: NextRequest) {
   const slug = body.agent;
   const from = body.from;
   if (!slug || !from) return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+  if (!(await mayUseConversation(req, from))) return NextResponse.json({ ok: false, error: "no_session" }, { status: 401 });
   const agent = await getAgentBySlug(slug);
   if (!agent) return NextResponse.json({ ok: false, error: "unknown_agent" }, { status: 404 });
 
@@ -45,5 +52,8 @@ export async function POST(req: NextRequest) {
     // never signed in. Which of those it was is ours to know.
     return NextResponse.json({ ok: false, error: "no_session" }, { status: 401 });
   }
-  return NextResponse.json({ ok: true, conversationId: carried.conversationId });
+  return withConversationCookie(
+    req,
+    NextResponse.json({ ok: true, conversationId: carried.conversationId, conversationToken: issueConversationToken(req, carried.conversationId) })
+  );
 }

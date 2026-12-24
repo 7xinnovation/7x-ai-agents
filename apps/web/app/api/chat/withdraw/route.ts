@@ -8,6 +8,7 @@ import { endEmiratesPostSession } from "@/lib/epLogout";
 import { customerActionLog } from "@/lib/customerActionLog";
 import { summariseWithdrawal } from "@/lib/withdrawPermission";
 import { RELOGIN_COOKIE } from "@/lib/uaepass";
+import { mayUseConversation } from "@/lib/conversationAccess";
 
 export const runtime = "nodejs";
 
@@ -19,9 +20,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  *
  * Revokes the session and consents, erases what was collected under them, and
  * hands the customer back a plain-language account of what had been done in
- * their name and what has now been erased. The conversation id is the credential
- * — the same trust model as the receipt and the action log — and the action only
- * ever touches the customer's OWN conversation on the named agent.
+ * their name and what has now been erased. Only the conversation's holder can
+ * do this: the caller presents the conversation's token (lib/conversationToken;
+ * pentest 2026-12, same root cause as 7X-F27 — the id alone used to be enough
+ * to erase somebody's application), and the action only ever touches the
+ * customer's OWN conversation on the named agent.
  *
  * The audit trail is NOT erased: it is the durable record of what was done, and
  * the withdrawal itself is written into it (permission_withdrawn) so the pull-back
@@ -40,6 +43,7 @@ export async function POST(req: NextRequest) {
   if (!agentSlug || !UUID_RE.test(conversationId)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
+  if (!(await mayUseConversation(req, conversationId))) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const agent = await getAgentBySlug(agentSlug);
   if (!agent) return NextResponse.json({ error: "not_found" }, { status: 404 });
