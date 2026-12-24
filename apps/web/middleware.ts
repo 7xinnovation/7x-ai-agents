@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySession, atLeast, sessionCanSee } from "@/lib/session";
+import { INTERNAL_HEADER, internalProof } from "@/lib/internalCall";
 
 /**
  * Gate the admin console and its APIs behind a signed RBAC session (PRD: User
@@ -125,9 +126,19 @@ async function embedCsp(req: NextRequest) {
   if (host) addBase(`${proto}://${host}`);
   addBase(req.nextUrl.origin);
 
+  // The allow-list is no longer in the public response (pentest 2026-12, 7X-F42);
+  // it is returned to a caller that proves it is this server. The candidates
+  // above are all spellings of this deployment, so that is who receives the
+  // proof, and it is good for this one agent's policy and nothing else.
+  let proof = "";
+  try {
+    proof = await internalProof("agent-frame-policy", slug);
+  } catch (e) {
+    diag = `no-proof: ${e instanceof Error ? e.message : "unknown"}`;
+  }
   for (const base of candidates) {
     try {
-      const r = await fetch(new URL(`/api/agents/${encodeURIComponent(slug)}`, base));
+      const r = await fetch(new URL(`/api/agents/${encodeURIComponent(slug)}`, base), { headers: { [INTERNAL_HEADER]: proof } });
       diag = `base=${base} status=${r.status}`;
       if (!r.ok) continue;
       const cfg = await r.json();
