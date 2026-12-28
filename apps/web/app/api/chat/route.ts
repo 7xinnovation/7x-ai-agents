@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod/v3";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Locale, tr, type AgentDefinition, type CaseState } from "@dialog/config";
-import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry, resolveModel, previousJourneyFinished, startOver, CASE_STARTED_KEY } from "@dialog/core";
+import { resolveAdapters, runTurn, classifyIntent, findJourney, evalCondition, adapterContext, documentsAwaitingExpiry, resolveModel, previousJourneyFinished, startOver, CASE_STARTED_KEY, recomputeReadiness } from "@dialog/core";
 import { randomUUID } from "node:crypto";
 import { getDb, payments, documents as documentsTable, documentBlobs, apiCalls } from "@dialog/db";
 import { and, desc, eq, ilike } from "drizzle-orm";
@@ -21,7 +21,7 @@ import {
   readsAsAnotherBranch,
   readsAsBarePush,
 } from "@/lib/hallNotice";
-import { getOrCreateSession, appendMessage, audit, mutateCase, withMidTurnWrites, saveSessionToken, knownCustomerFacts, knownEpglProfile, markAuthenticated, rememberVerifiedEmiratesId, rememberVerifiedAccountId, VERIFIED_EID_KEY, VERIFIED_ACCOUNT_KEY } from "@/lib/conversation";
+import { getOrCreateSession, appendMessage, audit, mutateCase, withMidTurnWrites, withMidTurnDocuments, saveSessionToken, knownCustomerFacts, knownEpglProfile, markAuthenticated, rememberVerifiedEmiratesId, rememberVerifiedAccountId, VERIFIED_EID_KEY, VERIFIED_ACCOUNT_KEY } from "@/lib/conversation";
 import { epUsersBaseUrl, hostTokenConfigured, introspectEmiratesPostToken, verifyHostToken } from "@/lib/hostToken";
 import { sendEmail, textToHtml, emailConfigured } from "@/lib/email";
 import { nxnReplyGuard } from "@/lib/nxnReplyGuard";
@@ -102,6 +102,7 @@ import { branchNarrationGuard, branchIndex, branchNamedIn } from "@/lib/branchNa
 import { setAutoRenew } from "@/lib/nxnAutoRenew";
 import { pulseServiceFor, pulseSurveyToken, pulseIsSandbox } from "@/lib/customerPulse";
 import { log } from "@/lib/logger";
+import { shrinkImageForUpload } from "@/lib/shrinkImage";
 import { withTurnstileToken, hasTurnstileToken } from "@/lib/turnstile";
 import { issueConversationToken, withConversationCookie } from "@/lib/conversationToken";
 import { provenChatConversations } from "@/lib/conversationAccess";
@@ -1165,13 +1166,16 @@ async function rentalAttachmentRows(
       if (!row?.storageKey) continue;
       const stored = await get(sctx, { storageKey: row.storageKey });
       if (!stored) continue;
-      const fileName = row.fileName || d.fileName || `${d.key}.pdf`;
+      // A phone photo is re-encoded smaller first: full-size, two of them made
+      // the save too large for Emirates Post's gateway (lib/shrinkImage).
+      const small = await shrinkImageForUpload(stored.bytes, row.fileName || d.fileName || `${d.key}.pdf`, stored.contentType);
+      const fileName = small.fileName;
       out.push({
         key: d.key,
         fileName,
         // Their own rent flow sends the extension with a leading dot here.
         fileFormat: `.${(fileName.split(".").pop() || "pdf").toLowerCase()}`,
-        base64: Buffer.from(stored.bytes).toString("base64"),
+        base64: Buffer.from(small.bytes).toString("base64"),
       });
     } catch {
       // One unreadable file must not cost the customer the other two.
@@ -4188,6 +4192,21 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
       }
       const detail = [found.building, found.street, found.area, found.emirate].filter(Boolean).join(", ");
       if (detail) pinnedAddress = detail;
+      /**
+       * WHAT IS STILL WORTH ASKING AFTER A PIN (28 Dec 2026).
+       *
+       * Key Delivery is arranged by a phone call from customer service, who take
+       * the flat or villa number then: asking for it in the chat was a question
+       * the pin "should have answered" in the tester's eyes, and nobody uses the
+       * answer. A MyHome box is different — its post is delivered to that door
+       * every day — so the number is asked there, in the same question as the
+       * confirmation.
+       */
+      const myHome = /^MYHOME/i.test(str(liveState.data.package) ?? str(liveState.data.bundle) ?? "");
+      const askForNumber = myHome
+        ? ` and to add their villa or apartment number — the pin cannot know it, and their post is delivered there.` +
+          (found.building ? "" : ` The pin found no building name, so in the SAME question ask for the building or villa name with the number.`)
+        : `. That is ALL you ask: do NOT ask for a villa, apartment, flat or building number or name — customer service calls the customer to arrange the Key Delivery and takes those details then. If they offer a number anyway, record it with collect_field home_villa_apt. Once the area is confirmed, go straight on to the next step.`;
       const remote = found.remote
         ? " Emirates Post marks this location as OUTSIDE ITS NORMAL DELIVERY AREA — tell the customer deliveries there may be slower or limited, and let them decide before continuing."
         : "";
@@ -4204,8 +4223,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
               detailedAddress: detail,
             }) +
             remote +
-            `\n\nSHOW the customer this address and ask them to confirm it, and to add their villa or apartment number — the pin cannot know it.` +
-            (found.building ? "" : ` The pin found no building name, so in the SAME question ask for the building or villa name with the number.`) +
+            `\n\nSHOW the customer this address and ask them to confirm it` + askForNumber +
             ` Do NOT ask again for the area, street, region or building the pin already gave — the customer only confirms them (23 Dec 2026: a pinned customer was asked for all of them again). Send regionName EXACTLY as given, and send emirateCode ${found.emirateCode} as the address's emirate. The delivery address may be in a different emirate from the box — that is fine; do not warn about it or ask them to change either.`,
         };
       }
@@ -4214,7 +4232,7 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         result:
           `THE PIN RESOLVES TO: ${detail || "an unnamed location"}${found.emirateCode ? ` (${found.emirateCode})` : ""}, but Emirates Post's area name for it does not match a delivery area outright. The two systems spell places differently, so the list below is what it is CLOSEST to — the first is usually right, but the customer confirms it, never you.` + remote +
           (near
-            ? `\n\nDo NOT show the whole list first. Show the address the pin found and SUGGEST the first area — "Your pin looks like it's in **<first area name>** — is that right?" — with exactly two CARDS: yes (that area) and "Choose a different area". Only if they choose a different area, offer the rest of the list as CARDS. Send the chosen area's CODE as regionName. Do not ask again for the street or building the pin already gave; ask only for the villa or apartment number${found.building ? "" : " (and the building or villa name, in the same question)"}.\n${near}`
+            ? `\n\nDo NOT show the whole list first. Show the address the pin found and SUGGEST the first area — "Your pin looks like it's in **<first area name>** — is that right?" — with exactly two CARDS: yes (that area) and "Choose a different area". Only if they choose a different area, offer the rest of the list as CARDS. Send the chosen area's CODE as regionName. Do not ask again for the street or building the pin already gave.${myHome ? ` Ask only for the villa or apartment number${found.building ? "" : " (and the building or villa name, in the same question)"}.` : ` Once the area is confirmed, ask nothing more about the address: customer service calls to arrange the Key Delivery and takes the flat or villa number then.`}\n${near}`
             : `\n\nAsk them for the district in words and use ${AREAS_TOOL}.`),
       };
     }
@@ -5099,6 +5117,9 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
         }
         let citedThisTurn = false;
         let submittedRef: string | null = null;
+        // What the engine starts from: the baseline for keeping documents that
+        // land while it runs (see the final save, withMidTurnDocuments).
+        const turnStartState = session.state;
 
         for await (const ev of runTurn({
           agent: agent.definition,
@@ -6692,7 +6713,13 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
          * LR-54052 had no application id and every one of Salesforce's status
          * pushes for it came back unknown_application.
          */
-        await mutateCase(session.caseId, (fresh) => withMidTurnWrites(fresh, finalState));
+        // Documents too: a phone upload that landed while this turn ran is kept
+        // (lib/conversation withMidTurnDocuments), and readiness is recounted.
+        await mutateCase(session.caseId, (fresh) => {
+          const merged = withMidTurnWrites(fresh, finalState);
+          const withDocs = withMidTurnDocuments(turnStartState, fresh, merged);
+          return withDocs === merged ? merged : recomputeReadiness(agent.definition, withDocs);
+        });
         // Persist a BACKEND session token minted this turn (e.g. OTP login) for later
         // turns. Never overwrite a stored UAE PASS identity token with it: the two
         // serve different integrations (uaepass_live needs the identity token), and

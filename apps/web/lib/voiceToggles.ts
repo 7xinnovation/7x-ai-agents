@@ -39,7 +39,14 @@ const RULES: { kind: ToggleKind; en: RegExp; ar: RegExp; key: RegExp; label: Reg
 const NEG_EN = /\b(don'?t|do not|doesn'?t|no|not|never|without|turn off|switch off|disable|uncheck|untick|stop|cancel)\b/i;
 const NEG_AR = /(^|\s)(لا|لاا|بدون|أوقف|اوقف|ألغ|الغ|لا تحفظ|لا تجدد)(\s|$)/;
 
-export const PROCEED = /\b(proceed|continue|go ahead|pay now|let'?s pay|checkout|check out)\b|^\s*pay\b|ادفع|المتابعة إلى الدفع|تابع|أكمل|اكمل/i;
+/**
+ * UAE PAY as speech-to-text writes it (28 Dec 2026: "I would like to pay with
+ * UE pay." was sent to the chat as a message instead of pressing the button).
+ */
+const UAE_PAY = /\b(?:u\.?\s*a\.?\s*e\.?|u\.?\s*e\.?|you\s*a\s*e|ua|uae|you\s*ae|y\s*a\s*e)\s*-?\s*pay\b|\buaepay\b|noqodi|يو\s*اي\s*اي\s*باي|يو\s*إي\s*إي\s*باي/i;
+
+export const PROCEED =
+  /\b(proceed|continue|go ahead|pay now|let'?s pay|checkout|check out)\b|^\s*pay\b|\b(?:like|want|wanna|ready|go|going)\s+to\s+pay\b|\bpay\s+(?:with|by|using|via|through)\b|ادفع|الدفع\s+(?:عبر|ب)|المتابعة إلى الدفع|تابع|أكمل|اكمل/i;
 
 /** The controls a sentence sets, clause by clause. */
 export function toggleHits(text: string): ToggleHit[] {
@@ -75,7 +82,7 @@ export function itemFor<T extends { key: string; label: string }>(kind: ToggleKi
  */
 export function pickConfirm(labels: string[], text: string): string | null {
   if (labels.length === 1) return labels[0]!;
-  const uae = /uae\s*pay|noqodi|يو\s*اي\s*اي\s*باي/i.test(text);
+  const uae = UAE_PAY.test(text);
   const card = /\bcard\b|بطاقة/i.test(text) && !uae;
   return (
     labels.find((l) => uae && /uae\s*pay|noqodi/i.test(l)) ??
