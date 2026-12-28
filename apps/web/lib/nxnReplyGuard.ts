@@ -38,7 +38,10 @@ export function keyDeliveryWording(line: string): string {
     .replace(/\bcourier(s|ed|ing)?(?=\s+(?:the|your|a|it|them|keys?)\b)/gi, (m, sfx: string | undefined) =>
       cap(m, ({ s: "delivers", ed: "delivered", ing: "delivering" } as Record<string, string>)[(sfx ?? "").toLowerCase()] ?? "deliver"))
     .replace(/\bcouriered\b/gi, (m) => cap(m, "delivered"))
-    .replace(/\bby courier\b/gi, "by Key Delivery")
+    // "by courier" says HOW, so it becomes WHERE (prod 28 Dec: "delivers your PO
+    // Box key by Key Delivery"). Already followed by a destination, it just goes.
+    .replace(/\s*\b(?:by|via) courier\b(?=\s+to\b)/gi, "")
+    .replace(/\b(?:by|via) courier\b/gi, "to your address")
     .replace(/\bthe courier\b/gi, (m) => cap(m, "the delivery team"))
     .replace(/\ba courier\b/gi, "Key Delivery")
     .replace(/\bcourier\b/gi, (m) => cap(m, "delivery"))
