@@ -6288,6 +6288,26 @@ export async function executeOperation(
 
     // Backend says auth is required/insufficient — translate to guidance instead
     // of a raw 401/403 (the backend is the source of truth for what needs a session).
+    /**
+     * A 403 THAT IS A WEB PAGE IS THEIR GATEWAY, NOT OUR SIGN-IN (28 Dec 2026).
+     *
+     * Emirates Post's API answers in JSON. Rental/Save came back 403 with an
+     * HTML page three times — the request (two full-size phone photos inline)
+     * stopped at the gateway in front of the API — and the customer, signed in
+     * with a token the reservation had accepted thirteen seconds earlier, was
+     * asked to sign in again. Nothing about the sign-in was wrong.
+     */
+    if (res.status === 403 && /^\s*<(?:!doctype|html)/i.test(text)) {
+      log.warn("gateway_refused_html_403", { path: op.path });
+      return {
+        result:
+          "EMIRATES POST'S GATEWAY REFUSED THIS REQUEST before it reached their system (an HTTP 403 web page, not an answer from the API). " +
+          "This is NOT a sign-in problem: do NOT ask the customer to sign in again and do NOT say their sign-in could not be verified. " +
+          "NO ORDER WAS CREATED AND NO MONEY HAS MOVED; their reservation is still held. Say plainly that the booking could not be completed right now and that nothing has been charged, " +
+          "try once more, and if it fails again offer a callback with ONLY the reservation reference. Never invent a result.",
+        isError: true,
+      };
+    }
     if ((res.status === 401 || res.status === 403) && tokenAuth && !isAuthOperation(op)) {
       if (!bearer) return { result: signInMsg, isError: true };
       // What was rejected decides the remedy (FB-1485).

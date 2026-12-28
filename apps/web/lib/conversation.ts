@@ -721,6 +721,38 @@ export function withMidTurnWrites(fresh: CaseState, next: CaseState): CaseState 
 }
 
 /**
+ * DOCUMENTS UPLOADED WHILE THE TURN WAS RUNNING (28 Dec 2026).
+ *
+ * The phone (QR hand-off) uploads on its own while the desktop's turn is still
+ * answering the previous upload. The front of a representative's ID landed, the
+ * proactive turn started, the back landed 28 seconds later — and the turn's end
+ * saved the documents list it had loaded before the back existed. The back was
+ * in the documents table and gone from the case, so the chat never moved on and
+ * the customer uploaded it again from the PC.
+ *
+ * A turn may change documents itself (record_document, a rejection), so the row
+ * does not simply win. Per key: when the row differs from what the turn STARTED
+ * with and the turn left that key as it found it, the row's copy is kept.
+ * Returns `next` untouched when nothing was restored.
+ */
+export function withMidTurnDocuments(start: CaseState, fresh: CaseState, next: CaseState): CaseState {
+  const sig = (d: CaseState["documents"][number] | undefined) => (d ? JSON.stringify(d) : "");
+  const startBy = new Map((start.documents ?? []).map((d) => [d.key, d]));
+  const nextBy = new Map((next.documents ?? []).map((d) => [d.key, d]));
+  let changed = false;
+  const merged = new Map(nextBy);
+  for (const d of fresh.documents ?? []) {
+    const before = sig(startBy.get(d.key));
+    if (sig(d) === before) continue; // nobody else touched it
+    if (sig(nextBy.get(d.key)) !== before) continue; // the turn changed it too: the turn's word stands
+    merged.set(d.key, d);
+    changed = true;
+  }
+  if (!changed) return next;
+  return { ...next, documents: [...merged.values()] };
+}
+
+/**
  * Read-modify-write the case under a row lock.
  *
  * A plain getCase() → mutate → saveCase() loses concurrent work: the case is one
