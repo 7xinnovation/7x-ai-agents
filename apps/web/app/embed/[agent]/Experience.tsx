@@ -1031,6 +1031,8 @@ export function Experience({
   const [mobileCaseOpen, setMobileCaseOpen] = useState(false);
   // QR hand-off modal (feedback FB-6): the mobile upload URL currently shown.
   const [qrUrl, setQrUrl] = useState<string | null>(null);
+  /** When the phone upload page was last opened — keeps the live-sync poll running. */
+  const [phoneHandoffAt, setPhoneHandoffAt] = useState<number | null>(null);
   // Voice mode is a client-only capability; gate the button after mount to avoid
   // an SSR/client hydration mismatch.
   const [voiceReady, setVoiceReady] = useState(false);
@@ -1388,6 +1390,7 @@ export function Experience({
     // or written to its logs.
     const ct = conversationTokenFor(convId.current);
     setQrUrl(`${window.location.origin}/m/${agent.slug}/${convId.current}${ct ? `#t=${ct}` : ""}`);
+    setPhoneHandoffAt(Date.now());
   }, [agent.slug, storageKey]);
 
   // Context for in-chat upload widgets (feedback: keep the upload in the chat).
@@ -1442,11 +1445,29 @@ export function Experience({
     };
   }, [agent, caseState, locale, uploadingKeys, pendingDocKeys, uploadDoc, uploadBatch, batchFiles, openQrHandoff, t]);
 
+  /**
+   * NOT ONLY WHEN THE CASE SAYS A DOCUMENT IS DUE (28 Dec 2026).
+   *
+   * The representative's ID counts as pending only once `add_agent` is "yes",
+   * and the model does not always record it before showing the upload card. The
+   * tester tapped "From phone", uploaded the front, and this screen never heard
+   * of it: nothing was pending, so nothing polled. An upload card on screen, or
+   * a phone hand-off opened in the last quarter of an hour, is reason enough.
+   */
+  const lastAsksUpload = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]!.role === "assistant") return /```[ \t]*upload\b/.test(messages[i]!.content);
+    }
+    return false;
+  }, [messages]);
+  const phoneHandoffLive = phoneHandoffAt !== null && Date.now() - phoneHandoffAt < 15 * 60_000;
+  const watchForUploads = pendingDocCount > 0 || lastAsksUpload || phoneHandoffLive;
+
   // Live-sync: while documents are still pending (and nothing local is in
   // flight), poll the conversation so uploads made on a phone via the QR
   // hand-off appear in this panel without a manual refresh.
   useEffect(() => {
-    if (!convId.current || pendingDocCount === 0 || streaming || uploadingKeys.size) return;
+    if (!convId.current || !watchForUploads || streaming || uploadingKeys.size) return;
     let alive = true;
     const id = window.setInterval(async () => {
       if (!convId.current) return;
@@ -1463,7 +1484,7 @@ export function Experience({
       alive = false;
       window.clearInterval(id);
     };
-  }, [pendingDocCount, streaming, uploadingKeys]);
+  }, [watchForUploads, streaming, uploadingKeys]);
 
   /**
    * Ask the host page to give the widget the full window, and back again.

@@ -711,6 +711,19 @@ export async function POST(req: NextRequest) {
     });
 
     /**
+     * A REPRESENTATIVE'S ID MEANS THERE IS A REPRESENTATIVE (28 Dec 2026).
+     *
+     * Their two ID slots apply only when add_agent is "yes", and the model can
+     * show the upload card without having recorded the answer. The file then
+     * landed on a slot the case did not count: the desktop's live-sync never
+     * looked for it and readiness never asked for the back. An unanswered
+     * add_agent is answered by the upload itself; a recorded "no" is left alone.
+     */
+    if (/^agent_eid_(front|back)$/.test(key) && !String(next.data.add_agent ?? "").trim()) {
+      next = recomputeReadiness(agent.definition, { ...next, data: { ...next.data, add_agent: "yes" } });
+    }
+
+    /**
      * A REPLACED FILE IS A NEW CHANCE, so forget what happened to the old one.
      *
      * Both markers are per-slot: one records what EPGL accepted, the other what
