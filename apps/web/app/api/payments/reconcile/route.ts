@@ -9,6 +9,8 @@ import { getCase, saveCase, audit } from "@/lib/conversation";
 import { notifyEpglIfLicenceFee } from "@/lib/epglPayment";
 import { emitEvent } from "@/lib/analytics";
 import { gatewayForPayment } from "@/lib/paymentGateway";
+import { sweepEpOrders } from "@/lib/epOrderSweep";
+import { timingSafeEqual } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -25,7 +27,15 @@ const FAILED_RECHECK_MIN = Number(process.env.RECONCILE_FAILED_RECHECK_MIN ?? 24
  * by CRON_SECRET when set. Idempotent — re-emitting is guarded by existing events.
  */
 export async function POST(req: NextRequest) {
-  if (process.env.CRON_SECRET && req.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
+  // Fails CLOSED. This route calls Emirates Post and the card gateway on the
+  // platform's own credentials, so it must never run for an anonymous caller —
+  // including on an environment where the secret was forgotten. Compared in
+  // constant time, as the conversation token is.
+  const secret = process.env.CRON_SECRET ?? "";
+  if (!secret) return NextResponse.json({ error: "not configured" }, { status: 503 });
+  const given = Buffer.from(req.headers.get("x-cron-secret") ?? "");
+  const want = Buffer.from(secret);
+  if (given.length !== want.length || !timingSafeEqual(given, want)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   ensureAdapters();
@@ -210,9 +220,22 @@ export async function POST(req: NextRequest) {
    * admin. A month covers every bug list we have worked from. Last, and
    * swallowed: a failed prune must not cost the payment sweep above it.
    */
+  /**
+   * 4) Emirates Post orders the customer paid and nobody confirmed (PO Box
+   * 43567, 18 Dec). Before the prune: it reads the save responses the prune
+   * removes. A one-off catch-up may widen the window (?epOrderDays=, capped at
+   * 30) or only count what is paid (?epOrderDryRun=1); both are behind the
+   * secret above. Swallowed, like the prune: it must not cost the sweeps above.
+   */
+  const q = req.nextUrl.searchParams;
+  const epOrders = await sweepEpOrders({
+    lookbackDays: Number(q.get("epOrderDays") ?? process.env.RECONCILE_EP_ORDER_DAYS ?? 3),
+    dryRun: q.get("epOrderDryRun") === "1",
+  }).catch(() => null);
+
   const pruned = await pruneApiCalls(Number(process.env.API_LOG_RETENTION_DAYS ?? 30)).catch(() => 0);
 
-  return NextResponse.json({ ok: true, ...out, apiCallsPruned: pruned });
+  return NextResponse.json({ ok: true, ...out, epOrders, apiCallsPruned: pruned });
 }
 
 export async function GET() {
