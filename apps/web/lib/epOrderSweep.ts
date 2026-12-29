@@ -20,7 +20,10 @@ import { emitEvent } from "./analytics";
  * and closed the window. Nothing ever called ConfirmPayment, the order sat
  * paid and incomplete for eleven days, and it was renewed by hand.
  *
- * So this sweep asks for them. Per order:
+ * So this sweep asks for them, and then checks the box: ConfirmPayment can say
+ * success while the expiry stays where it was (three of five on 29 Dec), so a
+ * renewal is only reported to the customer once Guest/Renewal/Details shows
+ * the new date. Otherwise the order is flagged for a person. Per order:
  *  - a card payment carries its N-Genius order id; the gateway is READ first
  *    (one GET, Emirates Post's own outlet) and ConfirmPayment is only called
  *    once it says the money was taken, so an abandoned order costs nothing;
@@ -49,6 +52,8 @@ export interface EpOrderSweepResult {
   ordersFound: number;
   gatewayChecked: number;
   confirmed: number;
+  /** Confirmed AND the box's expiry has moved to the order's new date. */
+  renewalVerified: number;
   paidButNotConfirmed: number;
   stillUnpaid: number;
   errors: number;
@@ -63,6 +68,54 @@ interface Candidate {
   orderNumber: string;
   paymentReference: string;
   gatewayOrderId: string | null;
+  /** From the save request: which box, and the expiry the order buys. */
+  boxNumber: string | null;
+  emirateCode: string | null;
+  newExpiry: string | null;
+}
+
+function parseSaveRequest(body: string | null): { boxNumber: string | null; emirateCode: string | null; newExpiry: string | null } {
+  try {
+    const b = JSON.parse(body ?? "");
+    const box = b?.boxNumber ?? b?.body?.boxNumber;
+    const em = b?.emirateCode ?? b?.body?.emirateCode;
+    const exp = String(b?.expiryDate ?? b?.body?.expiryDate ?? "").slice(0, 10);
+    return {
+      boxNumber: box != null && /^\d{1,9}$/.test(String(box)) ? String(box) : null,
+      emirateCode: typeof em === "string" && /^[A-Z]{2,4}$/.test(em) ? em : null,
+      newExpiry: /^\d{4}-\d{2}-\d{2}$/.test(exp) ? exp : null,
+    };
+  } catch {
+    return { boxNumber: null, emirateCode: null, newExpiry: null };
+  }
+}
+
+const DETAILS_PATH = "/api/Guest/Renewal/Details";
+
+/**
+ * The box's expiry as Emirates Post holds it now, or null when it could not be
+ * read. 29 Dec: ConfirmPayment answered success, with an invoice, for five
+ * orders, and three of the boxes kept their old expiry. A "success" is not a
+ * renewal; the expiry is.
+ */
+async function currentExpiry(
+  spec: EnvSpec,
+  ops: EnvSpec["operations"],
+  box: string,
+  emirate: string,
+  log: { agentId: string; conversationId: string; integration: string; environment: string }
+): Promise<string | null> {
+  const op = ops.find((o) => o.path === DETAILS_PATH);
+  if (!op) return null;
+  const input: Record<string, unknown> = {};
+  for (const prm of op.params) {
+    if (/box/i.test(prm.name)) input[prm.name] = box;
+    else if (/emirate/i.test(prm.name)) input[prm.name] = emirate;
+  }
+  if (op.hasBody) input.body = { boxNumber: Number(box), emirateCode: emirate };
+  const res = await executeOperation(spec, op, input, undefined, { redactPII: true, callLog: { ...log, tool: "reconcile_ep_verify_expiry" } }).catch(() => null);
+  if (!res || res.isError) return null;
+  return (res.raw ?? res.result).match(/"currentExpiryDate"\s*:\s*"(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
 }
 
 function parseOrder(body: string | null): { orderNumber: string; paymentReference: string; gatewayOrderId: string | null } | null {
@@ -86,7 +139,7 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
   const db = getDb();
   const days = Math.min(Math.max(Number(opts.lookbackDays ?? 3), 1), 30);
   const now = Date.now();
-  const out: EpOrderSweepResult = { ordersFound: 0, gatewayChecked: 0, confirmed: 0, paidButNotConfirmed: 0, stillUnpaid: 0, errors: 0 };
+  const out: EpOrderSweepResult = { ordersFound: 0, gatewayChecked: 0, confirmed: 0, renewalVerified: 0, paidButNotConfirmed: 0, stillUnpaid: 0, errors: 0 };
 
   const saves = await db
     .select()
@@ -116,6 +169,7 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
       environment: s.environment,
       savedAt: s.createdAt,
       ...o,
+      ...parseSaveRequest(s.requestBody),
     });
   }
   if (!latest.size) return out;
@@ -216,16 +270,38 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
       out.confirmed++;
       await audit({ agentId: c.agentId, conversationId: c.conversationId, actor: "system", action: "ep_order_sweep_confirmed", payload: ref });
       await emitEvent({ type: "payment.completed", agentId: c.agentId, conversationId: c.conversationId, referenceId: c.orderNumber, outcome: "reconciled_paid", attributes: { reconciled: true, source: "ep_order_sweep" } });
-      // So a customer who comes back reads what happened, not the pay button.
-      const [conv] = await db.select({ locale: conversations.locale }).from(conversations).where(eq(conversations.id, c.conversationId)).limit(1);
-      await appendMessage(
-        c.conversationId,
-        "assistant",
-        conv?.locale === "ar"
-          ? `تم استلام دفعتك وأكد بريد الإمارات الطلب رقم **${c.orderNumber}**. ستصلك الفاتورة من بريد الإمارات.`
-          : `Your payment was received and Emirates Post has confirmed order **${c.orderNumber}**. Emirates Post will send the invoice.`,
-        { source: "ep_order_sweep" }
-      );
+      // Then look at the box. Only a moved expiry is a renewal.
+      const expiry =
+        c.boxNumber && c.emirateCode
+          ? await currentExpiry(live, hit.spec.operations, c.boxNumber, c.emirateCode, { agentId: c.agentId, conversationId: c.conversationId, integration: hit.name, environment: env })
+          : null;
+      const renewed = Boolean(expiry && c.newExpiry && expiry >= c.newExpiry);
+      if (renewed) {
+        out.renewalVerified++;
+        await audit({ agentId: c.agentId, conversationId: c.conversationId, actor: "system", action: "ep_order_sweep_renewal_verified", payload: { ...ref, expiry } });
+        // So a customer who comes back reads what happened, not the pay button.
+        const [conv] = await db.select({ locale: conversations.locale }).from(conversations).where(eq(conversations.id, c.conversationId)).limit(1);
+        await appendMessage(
+          c.conversationId,
+          "assistant",
+          conv?.locale === "ar"
+            ? `تم استلام دفعتك وتجديد صندوق البريد. الطلب رقم **${c.orderNumber}**. ستصلك الفاتورة من بريد الإمارات.`
+            : `Your payment was received and your PO Box has been renewed. Order **${c.orderNumber}**. Emirates Post will send the invoice.`,
+          { source: "ep_order_sweep" }
+        );
+      } else {
+        // Paid, "confirmed", and the box did not move: a person has to finish
+        // it. Nothing is said to the customer that we cannot stand behind.
+        out.paidButNotConfirmed++;
+        await audit({
+          agentId: c.agentId,
+          conversationId: c.conversationId,
+          actor: "system",
+          action: "ep_order_sweep_paid_unconfirmed",
+          payload: { ...ref, reason: expiry ? "expiry_not_moved" : "expiry_unreadable", expiry, wanted: c.newExpiry, box: c.boxNumber, emirate: c.emirateCode },
+        });
+        await emitEvent({ type: "sla_breach_detected", agentId: c.agentId, conversationId: c.conversationId, referenceId: c.orderNumber, outcome: "renewal_not_applied", attributes: { kind: "ep_order", reconciled: false } });
+      }
     } else if (gatewayPaid) {
       // The money was taken and Emirates Post would not complete it: a person
       // has to. Flagged once; the admin and the SLA dashboard both show it.
