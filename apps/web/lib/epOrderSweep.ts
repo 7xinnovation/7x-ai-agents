@@ -82,7 +82,7 @@ function parseOrder(body: string | null): { orderNumber: string; paymentReferenc
 
 const isSuccess = (body: string | null | undefined) => /"isPaymentSuccess"\s*:\s*true/.test(body ?? "");
 
-export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: boolean } = {}): Promise<EpOrderSweepResult & { paidOrders?: number }> {
+export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: boolean; orderNumbers?: string[] } = {}): Promise<EpOrderSweepResult & { paidOrders?: number }> {
   const db = getDb();
   const days = Math.min(Math.max(Number(opts.lookbackDays ?? 3), 1), 30);
   const now = Date.now();
@@ -132,8 +132,14 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
     .from(auditLog)
     .where(and(inArray(auditLog.conversationId, convIds), sql`${auditLog.action} like 'ep_order_sweep_%'`));
 
+  // A one-off run can be held to named orders, so one already handled by hand
+  // is never sent again.
+  const only = new Set((opts.orderNumbers ?? []).filter((o) => /^\d{6,12}$/.test(o)));
+  // Asked for named orders and none was valid: do nothing rather than everything.
+  if ((opts.orderNumbers?.length ?? 0) > 0 && !only.size) return out;
   const todo: Candidate[] = [];
   for (const c of latest.values()) {
+    if (only.size && !only.has(c.orderNumber)) continue;
     if (confirms.some((r) => r.conversationId === c.conversationId && r.createdAt > c.savedAt && isSuccess(r.responseBody))) continue;
     const mine = sweptRows.filter((r) => r.conversationId === c.conversationId && (r.payload as Record<string, unknown>)?.orderNumber === c.orderNumber);
     // Flagged for a person already: asking again changes nothing.

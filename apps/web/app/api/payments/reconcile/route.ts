@@ -39,6 +39,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   ensureAdapters();
+  const q = req.nextUrl.searchParams;
+  /**
+   * ?only=epOrders runs the Emirates Post order sweep (4) and nothing else.
+   * Production has never had this route called: a first full run there would
+   * also prune a month of API logs and backfill abandonment and SLA events in
+   * one go. Those are decisions of their own, not a side effect of finding
+   * paid orders.
+   */
+  if (q.get("only") === "epOrders") {
+    const epOrders = await sweepEpOrders({
+      lookbackDays: Number(q.get("epOrderDays") ?? process.env.RECONCILE_EP_ORDER_DAYS ?? 3),
+      dryRun: q.get("epOrderDryRun") === "1",
+      orderNumbers: (q.get("orders") ?? "").split(",").map((o) => o.trim()).filter(Boolean).slice(0, 50),
+    }).catch(() => null);
+    return NextResponse.json({ ok: epOrders !== null, epOrders });
+  }
   const db = getDb();
   const now = Date.now();
   const out = { paymentsChecked: 0, paymentsResolved: 0, paymentsBreached: 0, abandoned: 0, callbackBreaches: 0 };
@@ -227,7 +243,6 @@ export async function POST(req: NextRequest) {
    * 30) or only count what is paid (?epOrderDryRun=1); both are behind the
    * secret above. Swallowed, like the prune: it must not cost the sweeps above.
    */
-  const q = req.nextUrl.searchParams;
   const epOrders = await sweepEpOrders({
     lookbackDays: Number(q.get("epOrderDays") ?? process.env.RECONCILE_EP_ORDER_DAYS ?? 3),
     dryRun: q.get("epOrderDryRun") === "1",
