@@ -1,13 +1,17 @@
 name: Reconcile stuck payments (staging)
 
 # journey.abandoned and sla_breach_detected are emitted by /api/payments/reconcile
-# and by nothing else, and nothing was calling it — so Abandonment and SLA
-# breaches read 0 on the dashboard whatever happened, which is not the same as
-# nothing having happened.
+# and by nothing else, and since 29 Dec it also finds Emirates Post renewals a
+# customer paid for and never came back to confirm (lib/epOrderSweep.ts).
 #
 # It is idempotent: each event is guarded by whether one already exists for that
 # payment or escalation, so running it often is safe and missing a run costs
 # only lateness.
+#
+# The secret is NOT stored in GitHub. It lives in Key Vault, where the app reads
+# it, and this job signs in with the same federated identity the staging deploy
+# uses and reads it for the one call. Until 29 Dec it sent a repository secret
+# that did not exist, and every run since at least 25 Dec was refused with 401.
 on:
   schedule:
     - cron: "*/15 * * * *"
@@ -15,19 +19,39 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   reconcile:
     runs-on: ubuntu-latest
+    # A scheduled run is on the default branch (main), and the staging identity
+    # trusts only the staging branch. This environment gives the job its own
+    # OIDC subject (…:environment:staging-cron), trusted for this and nothing
+    # else, rather than letting every workflow on main deploy to staging.
+    environment: staging-cron
     steps:
+      - name: Login to Azure (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_APP_7XIL_AGENTS_STG }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_APP_7XIL_AGENTS_STG }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_APP_7XIL_AGENTS_STG }}
+
       - name: Ask staging to reconcile
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET_STAGING }}
         run: |
-          code=$(curl -sS -o /tmp/out.json -w "%{http_code}" -X POST \
+          set -euo pipefail
+          secret=$(az keyvault secret show --vault-name kv-7xil-core-stg \
+            --name app-7xil-agents-stg--CRON-SECRET --query value -o tsv)
+          echo "::add-mask::${secret}"
+          # The header goes through a file, not the command line.
+          umask 077
+          printf 'x-cron-secret: %s\n' "${secret}" > "${RUNNER_TEMP}/h"
+          code=$(curl -sS -o "${RUNNER_TEMP}/out.json" -w "%{http_code}" -X POST \
             "https://app-7xil-agents-stg-gzdxeng6cba9byac.uaenorth-01.azurewebsites.net/api/payments/reconcile" \
-            -H "x-cron-secret: ${CRON_SECRET}" --max-time 60)
-          echo "HTTP $code"; cat /tmp/out.json; echo
+            -H @"${RUNNER_TEMP}/h" --max-time 120 || true)
+          rm -f "${RUNNER_TEMP}/h"
+          # Counts only: the route returns no order, person or payment.
+          echo "HTTP $code"; cat "${RUNNER_TEMP}/out.json"; echo
           # A failed run is worth seeing, but it must not fail the repository's
           # checks — this is housekeeping, not a build.
           [ "$code" = "200" ] || echo "::warning::reconcile returned $code"

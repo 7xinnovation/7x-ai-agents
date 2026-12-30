@@ -1,0 +1,54 @@
+name: Confirm paid Emirates Post orders (production)
+
+# Emirates Post completes a renewal only when ConfirmPayment is called, and the
+# chat only calls it when the customer comes back. A customer who pays and
+# closes the window leaves a paid order that is never completed (PO Box 43567,
+# 18 Dec 2026). This asks the production app to find and confirm those orders,
+# and to check that each box's expiry actually moved (lib/epOrderSweep.ts).
+#
+# ONLY the order sweep (?only=epOrders): production has never run the rest of
+# /api/payments/reconcile, and a first full run would also prune a month of API
+# logs and backfill abandonment and SLA events. Those are separate decisions.
+#
+# The secret is NOT stored in GitHub: it is read from Key Vault for the one
+# call, signed in with the production deploy's federated identity (trusted for
+# refs/heads/main, which is where scheduled runs happen).
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: reconcile-prod
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to Azure (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_APP_7XIL_AGENTS_PROD }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_APP_7XIL_AGENTS_PROD }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_APP_7XIL_AGENTS_PROD }}
+
+      - name: Ask production to confirm paid orders
+        run: |
+          set -euo pipefail
+          secret=$(az keyvault secret show --vault-name kv-7xil-core-prod \
+            --name app-7xil-agents-prod--CRON-SECRET --query value -o tsv)
+          echo "::add-mask::${secret}"
+          umask 077
+          printf 'x-cron-secret: %s\n' "${secret}" > "${RUNNER_TEMP}/h"
+          code=$(curl -sS -o "${RUNNER_TEMP}/out.json" -w "%{http_code}" -X POST \
+            "https://agent.7x.ae/api/payments/reconcile?only=epOrders" \
+            -H @"${RUNNER_TEMP}/h" --max-time 120 || true)
+          rm -f "${RUNNER_TEMP}/h"
+          # Counts only: the route returns no order, person or payment.
+          echo "HTTP $code"; cat "${RUNNER_TEMP}/out.json"; echo
+          [ "$code" = "200" ] || echo "::warning::order sweep returned $code"
