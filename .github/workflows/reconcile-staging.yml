@@ -40,8 +40,14 @@ jobs:
       - name: Ask staging to reconcile
         run: |
           set -euo pipefail
-          secret=$(az keyvault secret show --vault-name kv-7xil-core-stg \
-            --name app-7xil-agents-stg--CRON-SECRET --query value -o tsv)
+          # Read access is granted on this one secret only (Key Vault Secrets
+          # User, scoped to the secret). Until it is, say so and stop quietly:
+          # a red run every fifteen minutes would bury a real failure.
+          if ! secret=$(az keyvault secret show --vault-name kv-7xil-core-stg \
+            --name app-7xil-agents-stg--CRON-SECRET --query value -o tsv 2>/dev/null) || [ -z "$secret" ]; then
+            echo "::warning::cannot read the cron secret from Key Vault (is 'Key Vault Secrets User' granted on app-7xil-agents-stg--CRON-SECRET?)"
+            exit 0
+          fi
           echo "::add-mask::${secret}"
           # The header goes through a file, not the command line.
           umask 077
