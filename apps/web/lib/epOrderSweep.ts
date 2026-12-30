@@ -47,6 +47,12 @@ const SETTLE_MIN = Number(process.env.RECONCILE_EP_ORDER_SETTLE_MIN ?? 20);
 /** An unpaid order is asked about at most this often. */
 const RECHECK_MIN = 60;
 const MAX_PER_RUN = 40;
+/**
+ * How long a confirmed order may wait for its new expiry before a person is
+ * asked to look. 13715 moved within six minutes on 29 Dec; Emirates Post
+ * gives no promise, so a slow update is waited out rather than flagged.
+ */
+const RENEWAL_WAIT_MIN = Number(process.env.RECONCILE_EP_RENEWAL_WAIT_MIN ?? 120);
 
 export interface EpOrderSweepResult {
   ordersFound: number;
@@ -54,6 +60,8 @@ export interface EpOrderSweepResult {
   confirmed: number;
   /** Confirmed AND the box's expiry has moved to the order's new date. */
   renewalVerified: number;
+  /** Confirmed, expiry not moved yet: looked at again on later runs. */
+  renewalPending: number;
   paidButNotConfirmed: number;
   stillUnpaid: number;
   errors: number;
@@ -135,11 +143,145 @@ function parseOrder(body: string | null): { orderNumber: string; paymentReferenc
 
 const isSuccess = (body: string | null | undefined) => /"isPaymentSuccess"\s*:\s*true/.test(body ?? "");
 
-export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: boolean; orderNumbers?: string[] } = {}): Promise<EpOrderSweepResult & { paidOrders?: number }> {
+type SpecHit = { spec: EnvSpec; live: EnvSpec; name: string } | null;
+const specCache = new Map<string, SpecHit>();
+/** The integration (this agent, this environment) that carries `path`, with its secrets opened. */
+async function specFor(agentId: string, env: EnvKey, path: string): Promise<SpecHit> {
+  const key = `${agentId}:${env}:${path}`;
+  if (specCache.has(key)) return specCache.get(key)!;
+  let hit: SpecHit = null;
+  for (const r of await listIntegrations(agentId)) {
+    const s = r.environments[env];
+    if (r.enabled && s?.operations?.some((op) => op.path === path)) {
+      hit = {
+        spec: s,
+        name: r.name,
+        live: {
+          ...s,
+          authValue: isEncrypted(s.authValue) ? decryptSecret(s.authValue) : s.authValue,
+          apiKey: isEncrypted(s.apiKey) ? decryptSecret(s.apiKey) : s.apiKey,
+        },
+      };
+      break;
+    }
+  }
+  specCache.set(key, hit);
+  return hit;
+}
+
+interface Renewal {
+  agentId: string;
+  conversationId: string;
+  environment: EnvKey;
+  orderNumber: string;
+  paymentReference: string;
+  box: string | null;
+  emirate: string | null;
+  wanted: string | null;
+}
+
+/** The box shows its new expiry: tell the customer, in their chat. */
+async function markRenewed(r: Renewal, expiry: string) {
+  await audit({ agentId: r.agentId, conversationId: r.conversationId, actor: "system", action: "ep_order_sweep_renewal_verified", payload: { orderNumber: r.orderNumber, paymentReference: r.paymentReference, expiry } });
+  const [conv] = await getDb().select({ locale: conversations.locale }).from(conversations).where(eq(conversations.id, r.conversationId)).limit(1);
+  await appendMessage(
+    r.conversationId,
+    "assistant",
+    conv?.locale === "ar"
+      ? `تم استلام دفعتك وتجديد صندوق البريد. الطلب رقم **${r.orderNumber}**. ستصلك الفاتورة من بريد الإمارات.`
+      : `Your payment was received and your PO Box has been renewed. Order **${r.orderNumber}**. Emirates Post will send the invoice.`,
+    { source: "ep_order_sweep" }
+  );
+}
+
+/** Paid, confirmed, and the box never moved: a person has to finish it. Once. */
+async function flagNotApplied(r: Renewal, expiry: string | null) {
+  await audit({
+    agentId: r.agentId,
+    conversationId: r.conversationId,
+    actor: "system",
+    action: "ep_order_sweep_paid_unconfirmed",
+    payload: { orderNumber: r.orderNumber, paymentReference: r.paymentReference, reason: expiry ? "expiry_not_moved" : "expiry_unreadable", expiry, wanted: r.wanted, box: r.box, emirate: r.emirate },
+  });
+  await emitEvent({ type: "sla_breach_detected", agentId: r.agentId, conversationId: r.conversationId, referenceId: r.orderNumber, outcome: "renewal_not_applied", attributes: { kind: "ep_order", reconciled: false } });
+}
+
+async function expiryFor(r: Renewal): Promise<string | null> {
+  if (!r.box || !r.emirate) return null;
+  const hit = await specFor(r.agentId, r.environment, DETAILS_PATH);
+  if (!hit) return null;
+  return currentExpiry(hit.live, hit.spec.operations, r.box, r.emirate, { agentId: r.agentId, conversationId: r.conversationId, integration: hit.name, environment: r.environment });
+}
+
+/**
+ * Orders confirmed on an earlier run whose box had not moved yet. Read-only:
+ * ConfirmPayment is never sent twice. Renewed → the customer is told; still
+ * not moved after RENEWAL_WAIT_MIN → flagged for a person.
+ */
+async function recheckPending(out: EpOrderSweepResult, now: number) {
   const db = getDb();
+  const since = new Date(now - 24 * 60 * 60_000);
+  const rows = await db
+    .select({ action: auditLog.action, payload: auditLog.payload, createdAt: auditLog.createdAt, agentId: auditLog.agentId, conversationId: auditLog.conversationId })
+    .from(auditLog)
+    .where(and(gt(auditLog.createdAt, since), inArray(auditLog.action, ["ep_order_sweep_renewal_pending", "ep_order_sweep_renewal_verified", "ep_order_sweep_paid_unconfirmed"])));
+  const settled = new Set(rows.filter((r) => r.action !== "ep_order_sweep_renewal_pending").map((r) => String((r.payload as Record<string, unknown>)?.orderNumber)));
+  const firstPending = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    if (r.action !== "ep_order_sweep_renewal_pending") continue;
+    const o = String((r.payload as Record<string, unknown>)?.orderNumber);
+    if (settled.has(o)) continue;
+    const prev = firstPending.get(o);
+    if (!prev || r.createdAt < prev.createdAt) firstPending.set(o, r);
+  }
+  for (const [orderNumber, row] of firstPending) {
+    const p = (row.payload ?? {}) as Record<string, unknown>;
+    if (!row.agentId || !row.conversationId) continue;
+    const r: Renewal = {
+      agentId: row.agentId,
+      conversationId: row.conversationId,
+      environment: (p.environment as EnvKey) || "production",
+      orderNumber,
+      paymentReference: String(p.paymentReference ?? ""),
+      box: (p.box as string) ?? null,
+      emirate: (p.emirate as string) ?? null,
+      wanted: (p.wanted as string) ?? null,
+    };
+    const expiry = await expiryFor(r);
+    if (expiry && r.wanted && expiry >= r.wanted) {
+      out.renewalVerified++;
+      await markRenewed(r, expiry);
+    } else if (now - row.createdAt.getTime() >= RENEWAL_WAIT_MIN * 60_000) {
+      out.paidButNotConfirmed++;
+      await flagNotApplied(r, expiry);
+    } else {
+      out.renewalPending++;
+    }
+  }
+}
+
+export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: boolean; orderNumbers?: string[] } = {}): Promise<EpOrderSweepResult & { paidOrders?: number }> {
   const days = Math.min(Math.max(Number(opts.lookbackDays ?? 3), 1), 30);
   const now = Date.now();
-  const out: EpOrderSweepResult = { ordersFound: 0, gatewayChecked: 0, confirmed: 0, renewalVerified: 0, paidButNotConfirmed: 0, stillUnpaid: 0, errors: 0 };
+  const out: EpOrderSweepResult = { ordersFound: 0, gatewayChecked: 0, confirmed: 0, renewalVerified: 0, renewalPending: 0, paidButNotConfirmed: 0, stillUnpaid: 0, errors: 0 };
+
+  // Per run: the cache holds opened credentials and must not outlive it.
+  specCache.clear();
+  try {
+    return await runSweep(opts, out, now, days);
+  } finally {
+    specCache.clear();
+  }
+}
+
+async function runSweep(
+  opts: { lookbackDays?: number; dryRun?: boolean; orderNumbers?: string[] },
+  out: EpOrderSweepResult,
+  now: number,
+  days: number
+): Promise<EpOrderSweepResult & { paidOrders?: number }> {
+  const db = getDb();
+  if (!opts.dryRun) await recheckPending(out, now).catch(() => { out.errors++; });
 
   const saves = await db
     .select()
@@ -208,7 +350,6 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
   todo.sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
 
   let paidOrders = 0;
-  const specCache = new Map<string, { spec: EnvSpec; name: string } | null>();
   for (const c of todo.slice(0, MAX_PER_RUN)) {
     const agent = await getAgentById(c.agentId);
     if (!agent) continue;
@@ -238,24 +379,10 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
 
     // The confirm operation, from the same integration that made the save.
     const confirmPath = CONFIRM_FOR[c.savePath]!;
-    const key = `${c.agentId}:${env}`;
-    if (!specCache.has(key)) {
-      const rows = await listIntegrations(c.agentId);
-      let found: { spec: EnvSpec; name: string } | null = null;
-      for (const r of rows) {
-        const s = r.environments[env];
-        if (r.enabled && s?.operations?.some((op) => op.path === confirmPath)) { found = { spec: s, name: r.name }; break; }
-      }
-      specCache.set(key, found);
-    }
-    const hit = specCache.get(key);
+    const hit = await specFor(c.agentId, env, confirmPath);
     const op = hit?.spec.operations.find((o) => o.path === confirmPath && o.method.toUpperCase() === "POST");
     if (!hit || !op) { out.errors++; continue; }
-    const live: EnvSpec = {
-      ...hit.spec,
-      authValue: isEncrypted(hit.spec.authValue) ? decryptSecret(hit.spec.authValue) : hit.spec.authValue,
-      apiKey: isEncrypted(hit.spec.apiKey) ? decryptSecret(hit.spec.apiKey) : hit.spec.apiKey,
-    };
+    const live = hit.live;
     const res = await executeOperation(
       live,
       op,
@@ -270,37 +397,16 @@ export async function sweepEpOrders(opts: { lookbackDays?: number; dryRun?: bool
       out.confirmed++;
       await audit({ agentId: c.agentId, conversationId: c.conversationId, actor: "system", action: "ep_order_sweep_confirmed", payload: ref });
       await emitEvent({ type: "payment.completed", agentId: c.agentId, conversationId: c.conversationId, referenceId: c.orderNumber, outcome: "reconciled_paid", attributes: { reconciled: true, source: "ep_order_sweep" } });
-      // Then look at the box. Only a moved expiry is a renewal.
-      const expiry =
-        c.boxNumber && c.emirateCode
-          ? await currentExpiry(live, hit.spec.operations, c.boxNumber, c.emirateCode, { agentId: c.agentId, conversationId: c.conversationId, integration: hit.name, environment: env })
-          : null;
-      const renewed = Boolean(expiry && c.newExpiry && expiry >= c.newExpiry);
-      if (renewed) {
+      // Then look at the box. Only a moved expiry is a renewal; one that has
+      // not moved YET is looked at again on the next runs.
+      const r: Renewal = { agentId: c.agentId, conversationId: c.conversationId, environment: env, orderNumber: c.orderNumber, paymentReference: c.paymentReference, box: c.boxNumber, emirate: c.emirateCode, wanted: c.newExpiry };
+      const expiry = await expiryFor(r);
+      if (expiry && c.newExpiry && expiry >= c.newExpiry) {
         out.renewalVerified++;
-        await audit({ agentId: c.agentId, conversationId: c.conversationId, actor: "system", action: "ep_order_sweep_renewal_verified", payload: { ...ref, expiry } });
-        // So a customer who comes back reads what happened, not the pay button.
-        const [conv] = await db.select({ locale: conversations.locale }).from(conversations).where(eq(conversations.id, c.conversationId)).limit(1);
-        await appendMessage(
-          c.conversationId,
-          "assistant",
-          conv?.locale === "ar"
-            ? `تم استلام دفعتك وتجديد صندوق البريد. الطلب رقم **${c.orderNumber}**. ستصلك الفاتورة من بريد الإمارات.`
-            : `Your payment was received and your PO Box has been renewed. Order **${c.orderNumber}**. Emirates Post will send the invoice.`,
-          { source: "ep_order_sweep" }
-        );
+        await markRenewed(r, expiry);
       } else {
-        // Paid, "confirmed", and the box did not move: a person has to finish
-        // it. Nothing is said to the customer that we cannot stand behind.
-        out.paidButNotConfirmed++;
-        await audit({
-          agentId: c.agentId,
-          conversationId: c.conversationId,
-          actor: "system",
-          action: "ep_order_sweep_paid_unconfirmed",
-          payload: { ...ref, reason: expiry ? "expiry_not_moved" : "expiry_unreadable", expiry, wanted: c.newExpiry, box: c.boxNumber, emirate: c.emirateCode },
-        });
-        await emitEvent({ type: "sla_breach_detected", agentId: c.agentId, conversationId: c.conversationId, referenceId: c.orderNumber, outcome: "renewal_not_applied", attributes: { kind: "ep_order", reconciled: false } });
+        out.renewalPending++;
+        await audit({ agentId: c.agentId, conversationId: c.conversationId, actor: "system", action: "ep_order_sweep_renewal_pending", payload: { ...ref, box: c.boxNumber, emirate: c.emirateCode, wanted: c.newExpiry, expiry, environment: env } });
       }
     } else if (gatewayPaid) {
       // The money was taken and Emirates Post would not complete it: a person
