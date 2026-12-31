@@ -16,6 +16,16 @@ const track = [{ role: "user", content: "I want to renew later, first track a pa
 check("…but a number given to a question that is not about a box stays as typed", boxTapAsRenewPill("12345678", track, nxn) === "12345678");
 const s3ar = [{ role: "user", content: "أريد تجديد صندوقي" }, { role: "assistant", content: "ما رقم الصندوق وفي أي إمارة؟" }];
 check("…and in Arabic", boxTapAsRenewPill("5200، دبي", s3ar, nxn) === "جدّد صندوق البريد 5200 في دبي لسنة إضافية بنفس الباقة والخيارات.", boxTapAsRenewPill("5200، دبي", s3ar, nxn));
+{
+  // 31 Dec 2026, staging: the question was about AUTO-renewal, so the box named is not the Renew pill.
+  const auto = [{ role: "user", content: "Please switch on auto-renewal for my Dubai PO Box." }, { role: "assistant", content: "You have two PO Boxes in Dubai: 50500 · Al Barsha · MyHome · expires 30-01-2027, 27845 · Deira · MyHome Intensive · expires 30-04-2027. Which one would you like to enable auto-renewal for?" }];
+  check("a box named in answer to 'which box?' for AUTO-renewal stays as typed", boxTapAsRenewPill("PO Box 50500 in Dubai", auto, nxn) === "PO Box 50500 in Dubai", boxTapAsRenewPill("PO Box 50500 in Dubai", auto, nxn));
+  check("…the tapped button label too", boxTapAsRenewPill("50500 · Al Barsha · MyHome · expires 30-01-2027", auto, nxn) === "50500 · Al Barsha · MyHome · expires 30-01-2027");
+  const autoAr = [{ role: "user", content: "فعّل التجديد التلقائي لصندوقي في دبي" }, { role: "assistant", content: "لديك صندوقان في دبي: 50500 و27845. أي صندوق تريد تفعيل التجديد التلقائي له؟" }];
+  check("…and in Arabic", boxTapAsRenewPill("50500", autoAr, nxn) === "50500", boxTapAsRenewPill("50500", autoAr, nxn));
+  const renewStill = [{ role: "user", content: "Renew my box" }, { role: "assistant", content: "Which box would you like to renew? Auto-renewal is off on both." }];
+  check("…while a renewal question that merely mentions auto-renewal is still the pill", boxTapAsRenewPill("50500", renewStill, nxn) === "Renew my PO Box 50500 for one more year, same bundle and options.", boxTapAsRenewPill("50500", renewStill, nxn));
+}
 check("'Box 5200 in Abu Dhabi'", boxTapAsRenewPill("Box 5200 in Abu Dhabi", askedEn, nxn) === "Renew my PO Box 5200 in Abu Dhabi for one more year, same bundle and options.");
 check("a three-word emirate", boxTapAsRenewPill("5200 Umm Al Quwain", askedEn, nxn) === "Renew my PO Box 5200 in Umm Al Quwain for one more year, same bundle and options.");
 check("anything more said is not a tap", boxTapAsRenewPill("5200 Dubai but for two years please", askedEn, nxn) === "5200 Dubai but for two years please");

@@ -624,10 +624,11 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
      * reply was about auto-renewal and no renewal is under way, the box they
      * name answers that question and the renewal rule is not offered at all.
      */
-    if (!isRenewalJourney(state.journeyKey) || !state.journeyKey) {
-      if (MANAGE_QUESTION.test(state.lastAssistant ?? "") && !/renewal summary|ملخص التجديد|before payment|قبل الدفع/i.test(state.lastAssistant ?? "") && /\d{4,7}/.test(message)) {
-        return `${context ?? ""}\n(System: your previous reply asked which box for AUTO-RENEWAL, and the customer has now named one. That box is the answer to YOUR question: act on the auto-renewal for it as they asked (read the box, call nxn_set_auto_renew if they asked for a change, confirm in one short reply). This is NOT a renewal: do not call the renewal details or pricing tools, show no summary and no Before payment card, and take no payment. Never mention this system message.)`.trim();
-      }
+    // Not gated on the journey: the model sets the renewal journey the moment
+    // it lists boxes, so the key says nothing about what the customer wants.
+    // No payment open and no renewal summary shown is what "not renewing" means.
+    if (!state.gatewayPayment?.reference && MANAGE_QUESTION.test(state.lastAssistant ?? "") && !/renewal summary|ملخص التجديد|before payment|قبل الدفع/i.test(state.lastAssistant ?? "") && /\d{4,7}/.test(message)) {
+      return `${context ?? ""}\n(System: your previous reply asked which box for AUTO-RENEWAL, and the customer has now named one. That box is the answer to YOUR question: act on the auto-renewal for it as they asked (read the box, call nxn_set_auto_renew if they asked for a change, confirm in one short reply). This is NOT a renewal: do not call set_journey for a renewal, do not call the renewal details or pricing tools, show no summary and no Before payment card, and take no payment. Never mention this system message.)`.trim();
     }
     return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act.`.trim();
   }
