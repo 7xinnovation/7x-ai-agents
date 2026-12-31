@@ -224,6 +224,11 @@ export interface SimulationContext {
    * Emirates Post's N-Genius outlet cannot be reached without their session.
    */
   uaePay?: () => boolean;
+  /**
+   * UAE PAY is the only way to pay on this agent (31 December 2026): a UAE Pay
+   * payment that cannot be opened is reported without offering the card.
+   */
+  uaePayOnly?: boolean;
 }
 
 /** Fixed sandbox fees, stated as such in the response. */
@@ -466,7 +471,9 @@ export async function simulateNxnMockOp(
         // that will not open. The order was not created.
         return {
           result:
-            `UAE PAY COULD NOT BE STARTED (sandbox): ${opened.error}. NOTHING has been saved or charged. Tell the customer in one or two short sentences that the UAE PAY payment could not be opened just now, and offer to pay with the card instead — if they agree, record collect_field(payment_method, gateway) and send the save again.`,
+            ctx.uaePayOnly
+              ? `UAE PAY COULD NOT BE STARTED (sandbox): ${opened.error}. NOTHING has been saved or charged. Tell the customer in one or two short sentences that the UAE PAY payment could not be opened just now and that nothing has been charged, and offer to try again in a moment. UAE PAY is the only way to pay on this agent: do NOT offer the card.`
+              : `UAE PAY COULD NOT BE STARTED (sandbox): ${opened.error}. NOTHING has been saved or charged. Tell the customer in one or two short sentences that the UAE PAY payment could not be opened just now, and offer to pay with the card instead — if they agree, record collect_field(payment_method, gateway) and send the save again.`,
           isError: true,
         };
       }

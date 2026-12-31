@@ -55,9 +55,15 @@ const UAEPAY_UAT_HOSTS = /^(?:uat-api\.uaepay\.ae|api-stg\d*\.noqodi\.com)$/i;
 /** The guidance the sandbox adds on top of the source's, marked so a re-sync replaces it. */
 export const LEAD_MARK = "<!--sandbox:UAE PAY LEADS (2026-12-15)-->";
 const LEAD_END = "<!--/sandbox:UAE PAY LEADS (2026-12-15)-->";
+/**
+ * UAE PAY ALONE (31 December 2026). The Mira programme asked for the card to
+ * go: "remove card payment option and make the default payment selection
+ * UAEPay so we can achieve an agentic experience". The lead block now says so;
+ * the marks are kept so a re-sync still replaces the 15 December block.
+ */
 export const LEAD_BLOCK = [
   LEAD_MARK,
-  "UAE PAY IS THE DEFAULT WAY TO PAY ON THIS AGENT. Wherever a signed-in customer is offered the choice, name UAE PAY FIRST and the card second — `confirm: Pay AED <total> with UAE PAY | Pay AED <total> with Card` (Arabic: `confirm: ادفع AED <total> عبر UAE PAY | ادفع AED <total> بالبطاقة`). A customer who confirms without naming a way to pay, or who says \"pay\" or \"continue\", pays with UAE PAY: record collect_field(payment_method, uaepay) before the save. The card is recorded only when they tap or ask for it. Guests pay with the card, as before: Emirates Post takes UAE PAY for signed-in customers only.",
+  "UAE PAY IS THE ONLY WAY TO PAY ON THIS AGENT; the card is switched off. The customer is never asked how they want to pay: every Before payment card ends with ONE confirm button — `confirm: Pay AED <total> with UAE PAY` (Arabic: `confirm: ادفع AED <total> عبر UAE PAY`) — and its tap confirms and pays. Record collect_field(payment_method, uaepay) before the save; the save opens the payment on UAE PAY. Never offer, name or mention the card, never show a \"Pay with Card\" or an \"instead\" button, and if they ask for the card say it is not available here. Emirates Post takes UAE PAY for signed-in customers only, so a guest cannot pay here: a guest gets the summary and one sentence that they need to sign in with UAE PASS to pay, with no Before payment card and no pay button.",
   LEAD_END,
 ].join("\n");
 
@@ -88,6 +94,24 @@ export function uaePayFirst(text: string): string {
     .replace(/الدفع بالبطاقة \| الدفع عبر UAE PAY/g, "الدفع عبر UAE PAY | الدفع بالبطاقة");
 }
 
+/**
+ * UAE PAY alone (31 December 2026): the two-button confirm lines become one
+ * button, and a button that named the card alone (the guest's card, the
+ * one-tap's) becomes the UAE PAY button. Prose that mentions the card is left
+ * as it is; the lead block and the chat route's own directive override it.
+ */
+export function uaePayOnlyText(text: string): string {
+  return uaePayFirst(text)
+    .replace(/Pay AED <total> with UAE PAY \| Pay AED <total> with Card/g, "Pay AED <total> with UAE PAY")
+    .replace(/Pay with UAE PAY \| Pay with Card/g, "Pay with UAE PAY")
+    .replace(/ادفع AED <total> عبر UAE PAY \| ادفع AED <total> بالبطاقة/g, "ادفع AED <total> عبر UAE PAY")
+    .replace(/الدفع عبر UAE PAY \| الدفع بالبطاقة/g, "الدفع عبر UAE PAY")
+    .replace(/Pay AED <total> with Card/g, "Pay AED <total> with UAE PAY")
+    .replace(/Pay with Card/g, "Pay with UAE PAY")
+    .replace(/ادفع AED <total> بالبطاقة/g, "ادفع AED <total> عبر UAE PAY")
+    .replace(/الدفع بالبطاقة/g, "الدفع عبر UAE PAY");
+}
+
 /** The definition of the copy, from the definition of the source. Pure, for tests. */
 export function sandboxDefinition(source: Def, slug: string): Def {
   const def: Def = JSON.parse(JSON.stringify(source));
@@ -104,27 +128,28 @@ export function sandboxDefinition(source: Def, slug: string): Def {
     def.theme = { ...def.theme, brandName: `${def.theme.brandName ?? "Emirates Post"} · Sandbox` };
   }
 
-  // UAE PAY leads: switched on, via Emirates Post's save, marked default, first.
+  // UAE PAY alone (31 December): switched on, via Emirates Post's save, marked
+  // default, first; every other method is kept in the list but SWITCHED OFF, so
+  // the chat's "ways to pay" line says the card is off rather than unknown.
   const methods: Def[] = Array.isArray(def.paymentMethods) ? def.paymentMethods : [];
   const rest = methods.filter((m) => m.key !== "uaepay");
   const existing = methods.find((m) => m.key === "uaepay") ?? { key: "uaepay", label: { en: "Pay with UAE PAY", ar: "الدفع عبر UAE PAY" } };
   // `renewals: true` on purpose: the live agent may keep UAE PAY off renewals
   // (13 December — Emirates Post's production Renewal/Save refused it), but the
   // sandbox's saves are simulated and UAE Pay's UAT takes the payment.
-  def.paymentMethods = [{ ...existing, enabled: true, via: "backend", default: true, renewals: true }, ...rest.map((m) => ({ ...m, default: undefined })).map(stripUndefined)];
+  def.paymentMethods = [{ ...existing, enabled: true, via: "backend", default: true, renewals: true }, ...rest.map((m) => ({ ...m, enabled: false, default: undefined })).map(stripUndefined)];
 
-  // The payment_method field offers UAE PAY first; the guidance names it first
-  // and carries the lead block once, at the top, in every journey that pays.
+  // The payment_method field offers UAE PAY alone; the guidance names one
+  // button and carries the lead block once, at the top, in every journey that pays.
   for (const j of def.journeys ?? []) {
     for (const f of j.fields ?? []) {
       if (f?.key === "payment_method" && Array.isArray(f.options)) {
         const uae = f.options.filter((o: Def) => o.value === "uaepay");
-        const others = f.options.filter((o: Def) => o.value !== "uaepay");
-        if (uae.length) f.options = [...uae, ...others];
+        if (uae.length) f.options = uae;
       }
     }
     if (typeof j.guidance === "string") {
-      let g = uaePayFirst(stripLeadBlock(j.guidance));
+      let g = uaePayOnlyText(stripLeadBlock(j.guidance));
       if (/uaepay|UAE PAY/i.test(g)) g = `${LEAD_BLOCK}\n${g}`;
       j.guidance = g;
     }
@@ -156,8 +181,8 @@ async function main() {
     console.log(`source ${SOURCE} (${source.id}) · ${ints.length} integration row(s): ${ints.map((r) => `"${r.name}"`).join(", ")}`);
     console.log(`target ${SLUG}: ${tgt[0] ? `exists (${tgt[0].id}), will re-sync` : "will be created"}`);
     console.log(`definition: ${def.journeys?.length ?? 0} journeys, activeEnvironment staging`);
-    console.log(`  card   → mock checkout`);
-    console.log(`  UAE PAY → ${uaePay.real ? "REAL " : ""}${uaePay.why}; DEFAULT, via Emirates Post's save`);
+    console.log(`  card   → SWITCHED OFF (UAE PAY alone since 31 December 2026)`);
+    console.log(`  UAE PAY → ${uaePay.real ? "REAL " : ""}${uaePay.why}; the ONLY way to pay, via Emirates Post's save`);
     console.log(`  UAE PAY leads block in: ${leading.join(", ") || "(no journey mentions UAE PAY)"}`);
     if (!APPLY) {
       console.log("\nDry run. Add --apply to write.");
@@ -191,7 +216,7 @@ async function main() {
     }
     await pool.query(
       `insert into audit_log (agent_id, actor, action, payload) values ($1, 'system', 'sandbox_agent_synced', $2::jsonb)`,
-      [targetId, JSON.stringify({ by: "script:create-sandbox-agent-2026-10-14", source: SOURCE, integrations: ints.map((r) => r.name), uaePay: uaePay.why, uaePayDefault: true })]
+      [targetId, JSON.stringify({ by: "script:create-sandbox-agent-2026-10-14", source: SOURCE, integrations: ints.map((r) => r.name), uaePay: uaePay.why, uaePayDefault: true, uaePayOnly: true })]
     );
     await pool.query("commit");
     console.log(`\nApplied. ${SLUG} = ${targetId}`);

@@ -18,7 +18,7 @@ import { A2A_ERRORS, A2AError, isTerminal, validateInboundMessage, type AgentCar
 import { buildAgentCard, agentEntry, A2A_AGENTS, CITIZEN_IDENTITY_EXTENSION } from "../lib/a2a/catalogue";
 import { parseReply } from "../lib/a2a/blocks";
 import { simulateNxnMockOp } from "../lib/mockPersona";
-import { sandboxDefinition, uaePayFirst, LEAD_MARK } from "./create-sandbox-agent-2026-10-14";
+import { sandboxDefinition, uaePayFirst, LEAD_MARK, LEAD_BLOCK } from "./create-sandbox-agent-2026-10-14";
 
 const arg = (n: string) => {
   const i = process.argv.indexOf(n);
@@ -64,9 +64,9 @@ async function partOne() {
   check("oauth2 client-credentials with a token URL and the tasks scope; an API key header", "oauth2SecurityScheme" in card.securitySchemes!.oauth2! && "apiKeySecurityScheme" in card.securitySchemes!.apiKey! && (card.securitySchemes!.oauth2 as { oauth2SecurityScheme: { flows: { clientCredentials: { tokenUrl: string; scopes: Record<string, string> } } } }).oauth2SecurityScheme.flows.clientCredentials.tokenUrl === "https://example.gov.ae/a2a/oauth/token");
   check("streaming yes, push notifications no, the citizen-identity extension declared with the personas", card.capabilities.streaming === true && card.capabilities.pushNotifications === false && card.capabilities.extensions!.some((e) => e.uri === CITIZEN_IDENTITY_EXTENSION && Array.isArray((e.params as { personas: unknown[] }).personas)));
   check("four skills, each with id, name, description and tags", card.skills.length === 4 && card.skills.every((s) => s.id && s.name && s.description && s.tags.length));
-  check("the card names UAE PAY as the default way to pay and the persona's five boxes", /UAE PAY, the default/.test(card.description) && /five PO Boxes/.test(entry.personas[0]!.description) && entry.version === "2026.12.15");
+  check("the card names UAE PAY as the one way to pay and the persona's five boxes", /one way to pay — UAE PAY/.test(card.description) && !/card on a payable mock/.test(card.description) && /five PO Boxes/.test(entry.personas[0]!.description) && entry.version === "2026.12.31");
 
-  console.log("\nThe sandbox agent's definition (UAE PAY default, 2026-12-15)");
+  console.log("\nThe sandbox agent's definition (UAE PAY alone, 2026-12-31)");
   const uat = { provider: "uaepay", settings: { baseUrl: "https://uat-api.uaepay.ae", merchantCode: "MR123093", returnUrl: "https://7xagents.7x-lab.com/api/payments/return" }, secretRefs: ["UAEPAY_CLIENT_ID", "UAEPAY_CLIENT_SECRET"] };
   const source = {
     slug: "nxn-dialog",
@@ -88,9 +88,9 @@ async function partOne() {
   };
   const sbx = sandboxDefinition(source, "po-box-sandbox");
   check("the card stays on the mock gateway; the source's UAE Pay UAT binding is kept, not mocked", sbx.integrations.payment.provider === "mock" && sbx.integrations.paymentGateways.uaepay.provider === "uaepay" && sbx.integrations.paymentGateways.uaepay.settings.merchantCode === "MR123093");
-  check("UAE PAY is first, on, via the backend and marked default; the card keeps no default", sbx.paymentMethods[0].key === "uaepay" && sbx.paymentMethods[0].default === true && sbx.paymentMethods[0].via === "backend" && sbx.paymentMethods[0].enabled === true && sbx.paymentMethods[0].renewals === true && sbx.paymentMethods[1].key === "gateway" && !("default" in sbx.paymentMethods[1]));
-  check("the payment_method field offers UAE PAY first", sbx.journeys[0].fields[0].options[0].value === "uaepay");
-  check("the guidance names UAE PAY first in both languages and carries the lead block once, at the top", sbx.journeys[0].guidance.startsWith(LEAD_MARK) && /with UAE PAY \| Pay AED <total> with Card/.test(sbx.journeys[0].guidance) && /عبر UAE PAY \| ادفع AED <total> بالبطاقة/.test(sbx.journeys[0].guidance) && sbx.journeys[0].guidance.split(LEAD_MARK).length === 2);
+  check("UAE PAY is first, on, via the backend and marked default; the card is kept in the list but switched off", sbx.paymentMethods[0].key === "uaepay" && sbx.paymentMethods[0].default === true && sbx.paymentMethods[0].via === "backend" && sbx.paymentMethods[0].enabled === true && sbx.paymentMethods[0].renewals === true && sbx.paymentMethods[1].key === "gateway" && sbx.paymentMethods[1].enabled === false && !("default" in sbx.paymentMethods[1]));
+  check("the payment_method field offers UAE PAY alone", sbx.journeys[0].fields[0].options.length === 1 && sbx.journeys[0].fields[0].options[0].value === "uaepay");
+  check("the guidance names ONE button in both languages, no card button, and carries the lead block once, at the top", sbx.journeys[0].guidance.startsWith(LEAD_MARK) && /confirm: Pay AED <total> with UAE PAY`/.test(sbx.journeys[0].guidance) && /confirm: ادفع AED <total> عبر UAE PAY`/.test(sbx.journeys[0].guidance) && !/with Card|بالبطاقة/.test(sbx.journeys[0].guidance.replace(LEAD_BLOCK, "")) && /ONLY WAY TO PAY/.test(sbx.journeys[0].guidance) && sbx.journeys[0].guidance.split(LEAD_MARK).length === 2);
   check("a journey that never pays gets no lead block", !sbx.journeys[1].guidance.includes(LEAD_MARK));
   const twice = sandboxDefinition(sbx, "po-box-sandbox");
   check("re-syncing from an already-synced definition is a fixed point (one lead block, same order)", JSON.stringify(twice.journeys) === JSON.stringify(sbx.journeys) && JSON.stringify(twice.paymentMethods) === JSON.stringify(sbx.paymentMethods));

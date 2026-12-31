@@ -1569,6 +1569,12 @@ export async function buildApiTools(
      */
     backendUaePay?: () => boolean;
     /**
+     * UAE PAY is the ONLY way to pay on this agent (31 December 2026): the card
+     * is switched off, so a refusal must never offer it. The sandbox simulation
+     * is told the same.
+     */
+    uaePayOnly?: boolean;
+    /**
      * UAE PAY leads on this agent and this signed-in customer has not yet
      * recorded a way to pay (2026-12-15): a save now is refused and the model is
      * sent to the Before-payment card, whose buttons record the choice. Read at
@@ -3648,7 +3654,9 @@ export async function buildApiTools(
       if (wantUaePay && !opts.authenticated) {
         return {
           result:
-            "UAE PAY NEEDS A SIGN-IN: Emirates Post takes UAE PAY for signed-in customers only, and this customer is not signed in. NOTHING has been saved or charged. Offer them two ways forward — sign in and then pay with UAE PAY, or pay with the card now (record collect_field(payment_method, gateway) and send the save again).",
+            opts.uaePayOnly
+              ? "UAE PAY NEEDS A SIGN-IN: Emirates Post takes UAE PAY for signed-in customers only, and this customer is not signed in. UAE PAY is the only way to pay on this agent (the card is switched off), so NOTHING has been saved or charged and there is no other way forward here. Tell them in one short sentence that they need to sign in with UAE PASS to pay, after which the renewal continues from this point. Do NOT offer the card and do NOT send the save again until they are signed in."
+              : "UAE PAY NEEDS A SIGN-IN: Emirates Post takes UAE PAY for signed-in customers only, and this customer is not signed in. NOTHING has been saved or charged. Offer them two ways forward — sign in and then pay with UAE PAY, or pay with the card now (record collect_field(payment_method, gateway) and send the save again).",
           isError: true,
         };
       }
@@ -4085,6 +4093,7 @@ export async function buildApiTools(
                   // payment through the agent's binding (2026-12-15); the
                   // card keeps the mock checkout. Same gate as the live save.
                   uaePay: () => Boolean(opts.authenticated) && Boolean(opts.backendUaePay?.()),
+                  uaePayOnly: Boolean(opts.uaePayOnly),
                 }
               : undefined
           )

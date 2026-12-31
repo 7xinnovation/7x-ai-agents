@@ -39,7 +39,7 @@ export interface A2AAgentEntry {
   key: string;
   /** The Dialog agent slug behind it. */
   dialogSlug: string;
-  /** Run the engine in sandbox mode: simulated Emirates Post session, payable mock checkout for the card, UAE Pay's UAT for UAE PAY. */
+  /** Run the engine in sandbox mode: simulated Emirates Post session; payments on UAE Pay's UAT (UAE PAY is the only way to pay since 31 December 2026). */
   sandbox: boolean;
   name: string;
   description: string;
@@ -113,8 +113,8 @@ export const A2A_AGENTS: Record<string, A2AAgentEntry> = {
     sandbox: true,
     name: "Emirates Post PO Box Agent (Sandbox)",
     description:
-      "Rents, renews and manages Emirates Post PO Boxes, end to end, in a sandbox: Emirates Post's own staging data for bundles, branches and prices, a simulated reservation and order, and two ways to pay — UAE PAY, the default, on UAE Pay's UAT, and the card on a payable mock checkout. Built on Dialog by 7X Innovation Studio. No real box is rented and no money moves.",
-    version: "2026.12.15",
+      "Rents, renews and manages Emirates Post PO Boxes, end to end, in a sandbox: Emirates Post's own staging data for bundles, branches and prices, a simulated reservation and order, and one way to pay — UAE PAY, on UAE Pay's UAT, for the signed-in customer. Built on Dialog by 7X Innovation Studio. No real box is rented and no money moves.",
+    version: "2026.12.31",
     skills: PO_BOX_SKILLS,
     personas: SANDBOX_PERSONAS,
   },

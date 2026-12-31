@@ -185,8 +185,8 @@ export default function DocsPage() {
           <DocsCode code={S.getTaskCurl} title="bash" lang="bash" />
           <h3>5. Settle the payment</h3>
           <p>
-            The task&rsquo;s <code>payment-request</code> artifact carries the checkout URL and, in the sandbox, a <code>settleUrl</code>. Either open the URL in a browser and press &ldquo;Pay now&rdquo;,
-            or POST to the settle URL with the same Authorization header.
+            The task&rsquo;s <code>payment-request</code> artifact carries the payment URL. On the PO Box sandbox that is a UAE Pay (UAT) page: open it in a browser and complete the test payment there; no money moves.
+            A mock-checkout payment, where an agent still offers one, also carries a <code>settleUrl</code> that can be POSTed with the same Authorization header instead of opening a browser.
           </p>
           <DocsCode code={S.settleCurl} title="bash" lang="bash" />
           <DocsCode code={S.settleResponse} title="200 OK" lang="json" />
