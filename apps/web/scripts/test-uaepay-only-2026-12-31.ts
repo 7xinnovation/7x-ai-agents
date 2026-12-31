@@ -42,6 +42,8 @@ check("the renewal's fixed steps record uaepay", /method: viaBackendPay && confi
 check("every save opens UAE PAY, recorded or not", /\(uaePayOnly\(agent\.definition\) \|\| String\(liveState\.data\.payment_method \?\? ""\)\.trim\(\)\.toLowerCase\(\) === "uaepay"\)/.test(route));
 check("no 'choose first' refusal where there is nothing to choose", /session\.authenticated && noqodiViaBackend\(agent\.definition\) && !uaePayOnly\(agent\.definition\)\s*\? \(\) => noqodiDefault/.test(route));
 check("the tool runner is told", /uaePayOnly: uaePayOnly\(agent\.definition\),/.test(route));
+check("a confirm that still names the card is rewritten to the UAE PAY button before the turn runs", /if \(uaePayOnly\(agent\.definition\) && CONFIRMED_WITH_CARD\.test\(body\.userMessage\)\) \{\s*body\.userMessage = body\.userMessage\.replace\(\/with card/.test(route));
+check("a customer who asks for the card is answered and carried on with UAE PAY in the same reply", /carry on with UAE PAY in the SAME reply/.test(route));
 check("every renewal turn is told UAE PAY alone and that a guest must sign in", /UAE PAY IS THE ONLY WAY TO PAY ON THIS AGENT \(the card is switched off\)/.test(route) && /A GUEST cannot pay here, because UAE PAY needs a sign-in/.test(route));
 check("the guest one-tap and 'yes that's me' paths send a guest to sign in instead of a card button", (route.match(/needs them to sign in with UAE PASS first, after which the renewal continues from this point/g) ?? []).length >= 2);
 

@@ -677,7 +677,7 @@ function withBillingRules(context: string | undefined, def: AgentDefinition, aut
   const noUaePay = uaePayOffRenewals(def)
     ? "\nUAE PAY IS NOT AVAILABLE FOR PO BOX RENEWALS AT THE MOMENT: on every Before payment card of a renewal, the confirm line is the card ALONE (`confirm: Pay AED <total> with Card`; Arabic `confirm: ادفع AED <total> بالبطاقة`), whatever any other guidance says about two buttons. Never offer UAE PAY on a renewal and never say it needs a sign-in; if they ask for it, say it is not available for renewals right now and that they can pay by card."
     : uaePayOnly(def)
-      ? "\nUAE PAY IS THE ONLY WAY TO PAY ON THIS AGENT (the card is switched off): on every Before payment card the confirm line is UAE PAY ALONE (`confirm: Pay AED <total> with UAE PAY`; Arabic `confirm: ادفع AED <total> عبر UAE PAY`), whatever any other guidance says about two buttons or a card button. The tap confirms and pays: never ask how they want to pay, never offer, name or mention the card, never show a card button or an \"instead\" button, and record collect_field(payment_method, uaepay) before the save. A GUEST cannot pay here, because UAE PAY needs a sign-in: a guest gets the summary and one short sentence that they need to sign in with UAE PASS to pay, with no Before payment card and no pay button."
+      ? "\nUAE PAY IS THE ONLY WAY TO PAY ON THIS AGENT (the card is switched off): on every Before payment card the confirm line is UAE PAY ALONE (`confirm: Pay AED <total> with UAE PAY`; Arabic `confirm: ادفع AED <total> عبر UAE PAY`), whatever any other guidance says about two buttons or a card button. The tap confirms and pays: never ask how they want to pay, never offer, name or mention the card, never show a card button or an \"instead\" button, and record collect_field(payment_method, uaepay) before the save. If they ask for the card, say in ONE short sentence that it is not offered here and carry on with UAE PAY in the SAME reply (the Before payment card if it has not been shown, the save if they have confirmed it) — never stop at the explanation. A GUEST cannot pay here, because UAE PAY needs a sign-in: a guest gets the summary and one short sentence that they need to sign in with UAE PASS to pay, with no Before payment card and no pay button."
       : "";
   const line = noUaePay + (authenticated
     ? "\nBILLING DETAILS (signed in): never ask for them. Every Before payment ```toggles block of this renewal carries the line `on: use_saved_details` and, after the auto-renewal switch, `- use_saved_details: Use my saved details — <full name>, <email>, <mobile>, <address>` with their saved values from the details and the profile (Arabic: `استخدم بياناتي المحفوظة — …`; a masked mobile is left out). If they turn it off, the system has you show them a form to correct."
@@ -1324,6 +1324,15 @@ export async function POST(req: NextRequest) {
 
   const agent = await getAgentBySlug(body.agentSlug);
   if (!agent) return new Response(JSON.stringify({ error: "agent_not_found" }), { status: 404 });
+
+  // UAE PAY alone (31 December 2026): a confirm that still names the card — an
+  // older client's button, or a customer's own words — is the one UAE PAY
+  // button there is, so the model never sees "with Card" and never stalls on a
+  // way to pay that is not offered. Button-shaped confirms only (the words at
+  // the very end); a question about the card is left for the model to answer.
+  if (uaePayOnly(agent.definition) && CONFIRMED_WITH_CARD.test(body.userMessage)) {
+    body.userMessage = body.userMessage.replace(/with card(\.?\s*)$/i, "with UAE PAY$1").replace(/بالبطاقة(\.?\s*)$/, "عبر UAE PAY$1");
+  }
 
   // The response also carries the fallback cookie for any conversation this
   // turn was issued a token for (lib/conversationToken).

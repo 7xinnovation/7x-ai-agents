@@ -208,13 +208,18 @@ async function partTwo() {
   // The one-tap renewal usually saves and offers payment in the first reply; a
   // clarifying question first is allowed — answer it once.
   if (!pay && task.status.state === "TASK_STATE_INPUT_REQUIRED") {
-    const r2 = await send("Yes, one year, same bundle, pay with card.", { taskId: task.id, contextId: task.contextId });
+    const r2 = await send("Yes, one year, same bundle, pay with UAE PAY.", { taskId: task.id, contextId: task.contextId });
     task = r2.task ?? task;
     pay = task.artifacts?.find((a) => a.name === "payment-request");
   }
-  const payData = pay?.parts[0]?.data as { reference?: string; url?: string; amount?: number; sandbox?: { settleUrl?: string } } | undefined;
-  check("a payment-request artifact with a sandbox reference, an absolute checkout URL and a settle URL", Boolean(payData?.reference?.startsWith("SBX-")) && /^https?:\/\/.+mock-checkout/.test(payData?.url ?? "") && Boolean(payData?.sandbox?.settleUrl), { state: task.status.state, text: task.status.message?.parts?.[0]?.text?.slice(0, 300), artifacts: task.artifacts?.map((a) => a.name) });
+  const payData = pay?.parts[0]?.data as { reference?: string; url?: string; amount?: number; provider?: string; method?: string; sandbox?: { settleUrl?: string; note?: string } } | undefined;
+  // UAE PAY alone (31 December 2026): the payment is a real UAE Pay (UAT) page,
+  // named as such, with no settle endpoint — it is completed on UAE Pay, so the
+  // suite is judged at the payment request (as the journeys suite is).
+  check("a payment-request artifact: UAE Pay's hosted page, provider uaepay, a reference, no settle URL", Boolean(payData?.reference) && /^https:\/\/[^/]*(?:uaepay\.ae|noqodi\.com)\//i.test(payData?.url ?? "") && payData?.provider === "uaepay" && payData?.method === "uaepay" && !payData?.sandbox?.settleUrl && /UAE Pay UAT/.test(payData?.sandbox?.note ?? ""), { state: task.status.state, text: task.status.message?.parts?.[0]?.text?.slice(0, 300), artifacts: task.artifacts?.map((a) => a.name), payData });
   check("...the task waits for the payment", task.status.state === "TASK_STATE_INPUT_REQUIRED" && (task.metadata as { awaiting?: string })?.awaiting === "payment", task.metadata);
+  const payText = task.status.message?.parts?.find((p) => p.text)?.text ?? "";
+  check("...and the reply offers UAE PAY alone: no card button, no 'instead' button", /UAE PAY/.test(payText) && !/with Card|instead|بالبطاقة/i.test(payText), payText.slice(0, 300));
 
   if (payData?.sandbox?.settleUrl) {
     const settle = await fetch(payData.sandbox.settleUrl, { method: "POST", headers: auth, body: JSON.stringify({ outcome: "paid" }) });
