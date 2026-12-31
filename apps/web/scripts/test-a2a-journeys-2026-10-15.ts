@@ -81,14 +81,30 @@ const awaitingUaePay = (journey: string) => (t: Task) => {
   return { ok, why: `state ${t.status.state}, awaiting ${String(t.metadata?.awaiting)}, journey ${journey}, payment ${JSON.stringify(pay ?? null).slice(0, 220)}` };
 };
 
+/**
+ * UAE PAY ALONE (31 December 2026): the card is switched off on the sandbox, so
+ * every paying journey ends at a UAE Pay payment request (awaitingUaePay), and a
+ * guest, who cannot pay with UAE PAY, is asked to sign in instead of being
+ * offered a card button. Nothing is settled by the script any more.
+ */
+const askedToSignIn = (journey: string) => (t: Task, transcript: string) => {
+  const agentSaid = transcript.split("AGENT:").slice(1).join(" ");
+  const signIn = /sign(ed)? in|UAE PASS|تسجيل الدخول|الهوية الرقمية/i.test(agentSaid);
+  const cardOffered = /with Card|بالبطاقة|pay by card/i.test(agentSaid);
+  const ok = signIn && !cardOffered && t.status.state !== "TASK_STATE_FAILED";
+  return { ok, why: `state ${t.status.state}, journey ${journey}; asked to sign in: ${signIn}; card offered: ${cardOffered}` };
+};
+
 const JOURNEYS: Journey[] = [
   {
+    // The customer still says "card": on this agent that is the one UAE PAY
+    // button there is, and the run must end at UAE Pay's page, not at an apology.
     id: "personal-renewal-signed-in",
     persona: "ahmed-al-mansoori",
     locale: "en",
     opening: "I'd like to renew my PO Box 50500 in Dubai.",
     customer: "You are Ahmed Al Mansoori, signed in. Renew box 50500 in Dubai for one year on the same bundle. Pay by card. Accept the terms. Decline extras like auto-renewal or saving your card. Your mobile and email on file are correct.",
-    expect: completedWith("personal_po_box_renewal"),
+    expect: awaitingUaePay("personal_po_box_renewal"),
   },
   {
     id: "personal-renewal-signed-in-uaepay",
@@ -114,8 +130,8 @@ const JOURNEYS: Journey[] = [
     locale: "en",
     opening: "I need to renew PO Box 50500 in Dubai.",
     customer:
-      "You are a guest (not signed in), the holder of PO Box 50500 in Dubai. Renew for one year, same bundle, pay by card. If asked whether the masked name is you, say yes. Your name is Ahmed Al Mansoori, mobile +971 50 555 0142, email ahmed.almansoori@example.ae, area Al Barsha, street Al Barsha 1. Accept the terms. Decline auto-renewal and saving the card.",
-    expect: completedWith("personal_po_box_renewal"),
+      "You are a guest (not signed in), the holder of PO Box 50500 in Dubai. Renew for one year, same bundle. If asked whether the masked name is you, say yes. Your name is Ahmed Al Mansoori, mobile +971 50 555 0142, email ahmed.almansoori@example.ae, area Al Barsha, street Al Barsha 1. Accept the terms. Decline auto-renewal. If told you need to sign in to pay, say you will sign in later and stop; do not ask for a callback.",
+    expect: askedToSignIn("personal_po_box_renewal"),
   },
   {
     id: "personal-rental-signed-in",
@@ -123,8 +139,8 @@ const JOURNEYS: Journey[] = [
     locale: "en",
     opening: "I want to rent a new personal PO Box in Dubai.",
     customer:
-      "You are Ahmed Al Mansoori, signed in. Rent a MyBox in Dubai at Dubai Central Post Office, any available box number (pick the first offered), for 1 year. No authorised agent. Collect the key from the branch. Your contact details on file are correct. Accept the terms; decline saving the card and auto-renewal. Pay by card.",
-    expect: completedWith("personal_po_box_rental"),
+      "You are Ahmed Al Mansoori, signed in. Rent a MyBox in Dubai at Dubai Central Post Office, any available box number (pick the first offered), for 1 year. No authorised agent. Collect the key from the branch. Your contact details on file are correct. Accept the terms; decline auto-renewal. Pay with UAE PAY.",
+    expect: awaitingUaePay("personal_po_box_rental"),
   },
   {
     id: "myhome-dubai-address-in-sharjah",
@@ -137,7 +153,7 @@ const JOURNEYS: Journey[] = [
     expect: (t, transcript) => {
       const agentSaid = transcript.split("AGENT:").slice(1).join(" ");
       const refused = /only (deliver|within)|delivers only|cannot (be used|deliver)|outside dubai|must be in dubai|rent the box in sharjah/i.test(agentSaid);
-      const base = completedWith("personal_po_box_rental")(t);
+      const base = awaitingUaePay("personal_po_box_rental")(t);
       return { ok: base.ok && !refused, why: `${base.why}; agent refused or warned about Sharjah: ${refused}` };
     },
   },
@@ -160,7 +176,7 @@ const JOURNEYS: Journey[] = [
       // Asked = an agent turn that asks for the address before the customer has given it.
       const given = turns.findIndex((l) => /^CUSTOMER:.*Al Nahda/i.test(l));
       const askedTimes = turns.slice(0, given === -1 ? turns.length : given).filter((l) => l.startsWith("AGENT:") && asks(l)).length;
-      const base = completedWith("personal_po_box_rental")(t);
+      const base = awaitingUaePay("personal_po_box_rental")(t);
       return { ok: picked !== -1 && !early && askedTimes <= 1 && base.ok, why: `${base.why}; asked right after MyHome: ${early}; address asks before it was given: ${askedTimes}` };
     },
   },
@@ -172,7 +188,7 @@ const JOURNEYS: Journey[] = [
     customer:
       "أنت أحمد المنصوري، مسجل الدخول. جدد صندوق البريد 50500 في دبي لسنة واحدة بنفس الباقة، وادفع بالبطاقة، ووافق على الشروط، وارفض التجديد التلقائي وحفظ البطاقة. اكتب بالعربية دائماً.",
     expect: (t, transcript) => {
-      const base = completedWith("personal_po_box_renewal")(t);
+      const base = awaitingUaePay("personal_po_box_renewal")(t);
       const arabic = /[؀-ۿ]{4,}/.test(transcript.split("AGENT:").slice(1).join(" "));
       return { ok: base.ok && arabic, why: `${base.why}; agent replied in Arabic: ${arabic}` };
     },
@@ -198,8 +214,8 @@ const JOURNEYS: Journey[] = [
     locale: "en",
     opening: "I need to renew our company PO Box 50500 in Dubai.",
     customer:
-      "You represent a company holding PO Box 50500 in Dubai. Trade licence number 123456. Renew for one year, same bundle, pay by card. Contact: Omar Haddad, mobile +971 50 123 4567, email omar.haddad@example.ae, area Business Bay, street Marasi Drive. If asked whether a masked holder name is you, say yes. Accept the terms.",
-    expect: completedWith("corporate_po_box_renewal"),
+      "You represent a company holding PO Box 50500 in Dubai. Trade licence number 123456. Renew for one year, same bundle. Contact: Omar Haddad, mobile +971 50 123 4567, email omar.haddad@example.ae, area Business Bay, street Marasi Drive. If asked whether a masked holder name is you, say yes. Accept the terms. If told you need to sign in to pay, say you will sign in later and stop; do not ask for a callback.",
+    expect: askedToSignIn("corporate_po_box_renewal"),
   },
   {
     id: "corporate-rental-signed-in",
@@ -207,8 +223,8 @@ const JOURNEYS: Journey[] = [
     locale: "en",
     opening: "We want to rent a PO Box for our company in Dubai.",
     customer:
-      "You are Ahmed Al Mansoori, signed in, renting a corporate PO Box for your company in Dubai: Basic Box bundle, Dubai Central Post Office, first available number, 1 year, issuing authority Dubai Economy and Tourism (DET), trade licence number 1234567, company 'Al Mansoori Trading LLC', company address Office 1204, Bay Square, Business Bay, Dubai. No authorised agent; collect the key at the branch. If a document upload is required, say you cannot upload files in this channel and ask how to continue. Accept the terms, pay by card.",
-    expect: completedWith("corporate_po_box_rental"),
+      "You are Ahmed Al Mansoori, signed in, renting a corporate PO Box for your company in Dubai: Basic Box bundle, Dubai Central Post Office, first available number, 1 year, issuing authority Dubai Economy and Tourism (DET), trade licence number 1234567, company 'Al Mansoori Trading LLC', company address Office 1204, Bay Square, Business Bay, Dubai. No authorised agent; collect the key at the branch. If a document upload is required, say you cannot upload files in this channel and ask how to continue. Accept the terms, pay with UAE PAY.",
+    expect: awaitingUaePay("corporate_po_box_rental"),
     limitation: /upload|document|trade licen[cs]e (copy|document)|attach/i,
   },
   {
