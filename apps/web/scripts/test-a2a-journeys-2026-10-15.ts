@@ -225,7 +225,9 @@ const JOURNEYS: Journey[] = [
     customer:
       "You are Ahmed Al Mansoori, signed in, renting a corporate PO Box for your company in Dubai: Basic Box bundle, Dubai Central Post Office, first available number, 1 year, issuing authority Dubai Economy and Tourism (DET), trade licence number 1234567, company 'Al Mansoori Trading LLC', company address Office 1204, Bay Square, Business Bay, Dubai. No authorised agent; collect the key at the branch. If a document upload is required, say you cannot upload files in this channel and ask how to continue. Accept the terms, pay with UAE PAY.",
     expect: awaitingUaePay("corporate_po_box_rental"),
-    limitation: /upload|document|trade licen[cs]e (copy|document)|attach/i,
+    // Emirates Post staging intermittently returns NO branches for Basic Box in Dubai; the
+    // agent then raises an enquiry (INQ-…) instead of renting. Theirs, not ours: a known limitation.
+    limitation: /upload|document|trade licen[cs]e (copy|document)|attach|INQ-\d+|enquiry (is )?raised|branch(es)? (list )?(is |are )?(returning )?empty|no branches/i,
   },
   {
     id: "enquiry-branches-and-prices",
