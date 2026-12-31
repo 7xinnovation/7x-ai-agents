@@ -534,7 +534,7 @@ function decide(input: {
 // ─── The operations ──────────────────────────────────────────────────────────
 
 const localeOf = (metadata: Record<string, unknown> | undefined, text: string): "en" | "ar" => {
-  const asked = String(metadata?.locale ?? "").toLowerCase();
+  const asked = String(metadata?.["agsp.locale"] ?? metadata?.locale ?? "").toLowerCase();
   if (asked === "ar" || asked === "en") return asked;
   return /[؀-ۿ]/.test(text) ? "ar" : "en";
 };
@@ -595,6 +595,8 @@ export async function sendMessage(ctx: A2AContext, params: SendMessageRequest, o
     caseId: session.caseId,
     alreadyAuthenticated: session.authenticated,
     identity,
+    messageId: msg.messageId,
+    contextId: msg.contextId,
   });
 
   // What to run. A settled sandbox payment on a task waiting for one is

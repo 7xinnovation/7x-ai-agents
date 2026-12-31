@@ -12,6 +12,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb, developerApps } from "@dialog/db";
 import { A2AError } from "@dialog/core";
 import { derivedSecret, signJwt, verifyJwt, type JwtClaims } from "@/lib/developer/jwt";
+import { agspConfig, verifyAgspAccessToken, verifyDpopProof } from "./agsp";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const TOKEN_SECRET_LABEL = "a2a-access-token";
@@ -35,7 +36,7 @@ export interface AuthedApp {
   clientId: string;
   agentSlugs: string[];
   scopes: string[];
-  via: "api_key" | "bearer";
+  via: "api_key" | "bearer" | "dpop";
 }
 
 type AppRow = typeof developerApps.$inferSelect;
@@ -105,12 +106,64 @@ export async function tokenForApp(appId: string): Promise<{ access_token: string
 }
 
 /**
+ * The public URL the client reached, for the DPoP `htu` check — pinned origin
+ * first, then a proxy's host only when it agrees with the host that answered.
+ * Mirrors http.ts `originOf`, kept local to avoid an import cycle.
+ */
+function publicHtu(req: Request): string {
+  const url = new URL(req.url);
+  const pin = process.env.PUBLIC_APP_URL || process.env.NEXT_PUBLIC_DIALOG_HOST;
+  if (pin && /^https?:\/\//i.test(pin)) {
+    try {
+      return `${new URL(pin).origin}${url.pathname}`;
+    } catch {
+      /* fall through */
+    }
+  }
+  const arrived = req.headers.get("host")?.trim();
+  const forwarded = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwarded && (!arrived || forwarded === arrived) ? forwarded : arrived || url.host;
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || url.protocol.replace(/:$/, "");
+  return `${proto}://${host}${url.pathname}`;
+}
+
+/**
  * The application behind a request, or an A2A authentication error. Accepts
+ * `Authorization: DPoP <token>` (the AGSP government caller, when configured),
  * `Authorization: Bearer <access token>`, `Authorization: Bearer <api key>` and
  * `X-API-Key: <api key>`.
  */
 export async function authenticateRequest(req: Request): Promise<AuthedApp> {
   const header = req.headers.get("authorization") ?? "";
+
+  // THE GOVERNMENT CALLER (AGSP). `Authorization: DPoP <token>` with a fresh DPoP
+  // proof per call. Only when AGSP is configured — otherwise the scheme is
+  // unknown and the request falls through to the usual error. A stolen access
+  // token is useless here: the proof must be signed by the key the token is
+  // bound to (cnf.jkt), over this exact method and URL, and must hash the token
+  // into `ath`.
+  const dpopToken = /^dpop\s+(.+)$/i.exec(header.trim())?.[1]?.trim();
+  if (dpopToken) {
+    const cfg = agspConfig();
+    if (!cfg) throw new A2AError("UnauthenticatedError", "this agent is not configured for DPoP-bound access tokens");
+    const claims = await verifyAgspAccessToken(dpopToken);
+    if (!claims) throw new A2AError("UnauthenticatedError", "the access token is invalid or has expired");
+    const proof = req.headers.get("dpop")?.trim();
+    if (!proof) throw new A2AError("UnauthenticatedError", "a DPoP proof header is required");
+    const v = verifyDpopProof(proof, { htm: req.method, htu: publicHtu(req), accessToken: dpopToken });
+    if (!v.ok) throw new A2AError("UnauthenticatedError", "the DPoP proof is invalid");
+    if (v.jkt !== claims.cnf.jkt) throw new A2AError("UnauthenticatedError", "the DPoP key does not match the access token");
+    return {
+      id: "agsp-mira",
+      accountId: "agsp",
+      name: "Mira (AGSP)",
+      clientId: claims.sub,
+      agentSlugs: cfg.agentKeys,
+      scopes: claims.scope ? claims.scope.split(/\s+/).filter(Boolean) : [],
+      via: "dpop",
+    };
+  }
+
   const bearer = /^bearer\s+(.+)$/i.exec(header.trim())?.[1]?.trim();
   const apiKey = req.headers.get("x-api-key")?.trim() || (bearer && /^dlgk_/.test(bearer) ? bearer : undefined);
 
