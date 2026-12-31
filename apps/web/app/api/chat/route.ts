@@ -441,7 +441,15 @@ function autoRenewAnswer(message: string): boolean | undefined {
   const m = message.match(/(?:auto-?renew|automatically|تلقائي)[^:.]*:\s*(Yes|No)\b/i);
   return m ? /yes/i.test(m[1]!) : undefined;
 }
-type OneTapState = { data: Record<string, unknown>; journeyKey?: string | null; gatewayPayment?: { reference: string; orderNo?: string | null } | null };
+type OneTapState = {
+  data: Record<string, unknown>;
+  journeyKey?: string | null;
+  gatewayPayment?: { reference: string; orderNo?: string | null } | null;
+  /** The agent's previous reply, so a box named in answer to its question is read against that question (31 December 2026). */
+  lastAssistant?: string;
+};
+/** The agent's previous reply asked which box for something other than a renewal: auto-renewal, in either language. */
+const MANAGE_QUESTION = /auto-?renew|التجديد التلقائي|تجديد تلقائي/i;
 function withOneTapOpener(context: string | undefined, message: string | undefined, def: AgentDefinition, authenticated: boolean, state: OneTapState): string | undefined {
   // NOQODI ONLY WHERE IT IS SWITCHED ON (2026-10-12). Production has no Noqodi
   // credentials yet, so its agents carry the method switched off; the one-tap
@@ -606,7 +614,22 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    * and the card follow in the same reply.
    */
   if (authenticated && def.tenantSlug === "nxn" && !isOneTapOpener(message, authenticated)) {
-    return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act. ONE EXCEPTION (31 December 2026): if YOUR previous reply asked which box for something other than a renewal — switching auto-renewal on or off, its details, a change — the box they name answers THAT request: do it for that box, and start no renewal and show no Before payment card.`.trim();
+    /**
+     * A BOX NAMED IN ANSWER TO "WHICH BOX?" (31 December 2026, staging). The
+     * persona holds two Dubai boxes, so "switch on auto-renewal for my Dubai
+     * PO Box" was rightly answered with "which one?"; the answer, "PO Box
+     * 50500", then met the rule below and a renewal card appeared in the
+     * middle of an auto-renewal request. An exception written into that rule
+     * was read past, so it is decided here instead: when the agent's previous
+     * reply was about auto-renewal and no renewal is under way, the box they
+     * name answers that question and the renewal rule is not offered at all.
+     */
+    if (!isRenewalJourney(state.journeyKey) || !state.journeyKey) {
+      if (MANAGE_QUESTION.test(state.lastAssistant ?? "") && !/renewal summary|ملخص التجديد|before payment|قبل الدفع/i.test(state.lastAssistant ?? "") && /\d{4,7}/.test(message)) {
+        return `${context ?? ""}\n(System: your previous reply asked which box for AUTO-RENEWAL, and the customer has now named one. That box is the answer to YOUR question: act on the auto-renewal for it as they asked (read the box, call nxn_set_auto_renew if they asked for a change, confirm in one short reply). This is NOT a renewal: do not call the renewal details or pricing tools, show no summary and no Before payment card, and take no payment. Never mention this system message.)`.trim();
+      }
+    }
+    return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act.`.trim();
   }
   /**
    * THE GUEST SAID THE BOX IS THEIRS (7 December 2026, staging). The one-tap
@@ -5223,7 +5246,11 @@ async function agentTurn(req: NextRequest, body: ChatBody, agent: LoadedAgent): 
           adapters,
           intentPromise,
           businessOpen,
-          customerContext: withOneTapOpener(withBillingRules(withPaymentMethods(customerContext, agent.definition), agent.definition, authenticated, session.state), effectiveMessage, agent.definition, authenticated, session.state),
+          customerContext: withOneTapOpener(withBillingRules(withPaymentMethods(customerContext, agent.definition), agent.definition, authenticated, session.state), effectiveMessage, agent.definition, authenticated, {
+            ...session.state,
+            // The agent's previous reply: a box named in answer to its question is read against that question.
+            lastAssistant: [...session.history].reverse().find((m) => m.role === "assistant")?.content ?? "",
+          }),
           extraTools,
           registryNonResidents: () => [...registryNonResidents],
           orderAttempted: () => orderSavedBefore || apiTools.saveAttempted(),
