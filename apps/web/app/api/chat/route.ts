@@ -606,7 +606,7 @@ function withOneTapOpener(context: string | undefined, message: string | undefin
    * and the card follow in the same reply.
    */
   if (authenticated && def.tenantSlug === "nxn" && !isOneTapOpener(message, authenticated)) {
-    return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act.`.trim();
+    return `${context ?? ""}\nA BOX THEY PICK IS THE INSTRUCTION: when this signed-in customer names or taps one of the boxes on their account to renew it (a box number, with or without the emirate), do not ask them to confirm it and offer no yes/no buttons. In that same reply call the renewal details tool, then the pricing tool once for one year on the current bundle, and show the summary and the Before payment card, exactly as for the one-tap opener. The same for any clear request ("rent a new PO Box in Dubai"): never "just to confirm", act. ONE EXCEPTION (31 December 2026): if YOUR previous reply asked which box for something other than a renewal — switching auto-renewal on or off, its details, a change — the box they name answers THAT request: do it for that box, and start no renewal and show no Before payment card.`.trim();
   }
   /**
    * THE GUEST SAID THE BOX IS THEIRS (7 December 2026, staging). The one-tap
